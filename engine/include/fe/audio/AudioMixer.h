@@ -165,6 +165,31 @@ struct Voice {
     // index, so the mixer does no string work.
     u32 bus = kNoBus;
 
+    // --- Fade envelope ------------------------------------------------------
+    // The gain ramp applied on top of every other level. `fade_in_seconds` ramps
+    // from silence to full gain over that many seconds of *output* time from
+    // `fade_frames`, and 0 (the default) means no ramp at all, so a voice that
+    // sets nothing mixes exactly as it did before fades existed.
+    f32 fade_in_seconds = 0.0f;
+
+    // The length of a fade-out, in seconds of output time. Consulted only while
+    // `stopping` is set; 0 releases the voice on the next mix.
+    f32 fade_out_seconds = 0.0f;
+
+    // True once a stop has been requested and the voice is ramping down. The
+    // mixer releases the voice (`playing` false) when the ramp completes.
+    bool stopping = false;
+
+    // Output frames produced since the current playback run began, and since the
+    // stop was requested. The fade ramps are measured against these rather than
+    // against frames_played, so a restart begins the fade-in again from zero.
+    u64 fade_frames = 0;
+    u64 stop_frames = 0;
+
+    // The envelope the mixer applied at the last output frame it produced, in
+    // [0, 1]. Exposed for diagnostics and tests, like `attenuation`.
+    f32 fade_gain = 1.0f;
+
     [[nodiscard]] bool active() const noexcept { return clip != nullptr && playing && !finished; }
 };
 
@@ -449,6 +474,22 @@ struct MixParams {
 // caller cannot record a value `pan_gain` would have to clamp again. Total and
 // pure, so the tests assert the step directly as well as through the mixer.
 [[nodiscard]] f32 smoothed_pan(f32 current, f32 target, f32 elapsed_seconds, f32 time_constant_seconds) noexcept;
+
+// The fade envelope for one output frame of a voice, in [0, 1].
+//
+// `output_frame` is the frame's index within the current mix call, so the
+// elapsed time is resolved from the voice's own counters (`fade_frames` for the
+// fade-in, `stop_frames` for the fade-out) rather than from the call's start.
+// That is what makes the ramp a per-sample slope instead of one step per frame.
+//
+// A fade-in of zero (the default) contributes 1, so the voice is at full gain
+// immediately. While `stopping` is set, a zero fade-out contributes 0 - the
+// voice is released with no ramp - and a positive one falls linearly to 0 at the
+// end of the ramp. A zero sample rate disables both ramps and returns 1, so a
+// degenerate configuration leaves the mix untouched rather than silencing it.
+//
+// Total and pure, so the tests assert it directly as well as through the mixer.
+[[nodiscard]] f32 fade_envelope(const Voice& voice, u64 output_frame, u32 output_sample_rate) noexcept;
 
 // The front/back head-shadow strength for a voice, in [0, 1], and recorded on
 // `voice.shadow`.

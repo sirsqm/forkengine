@@ -98,6 +98,13 @@ void register_audio_source(Registry& registry) {
         "cone_outer_gain", &audio::AudioSource::cone_outer_gain, ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_scalar<audio::AudioSource, bool>("doppler", &audio::AudioSource::doppler, ValueKind::Bool, &defaults));
+    // The fade ramps, in seconds. Zero is the pre-fade behaviour (start at full
+    // gain, release at once on a stop), so a document written before fades reads
+    // back as it played.
+    desc.properties.push_back(make_scalar<audio::AudioSource, f32>(
+        "fade_in_seconds", &audio::AudioSource::fade_in_seconds, ValueKind::Float, &defaults));
+    desc.properties.push_back(make_scalar<audio::AudioSource, f32>(
+        "fade_out_seconds", &audio::AudioSource::fade_out_seconds, ValueKind::Float, &defaults));
     // The bus name is a plain string, so a scene persists which mixing group the
     // source routes to. An empty string is the master bus and is the default.
     desc.properties.push_back(make_scalar<audio::AudioSource, std::string>("bus_name", &audio::AudioSource::bus_name,

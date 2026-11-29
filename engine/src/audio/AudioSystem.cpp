@@ -231,6 +231,8 @@ void AudioSystem::update(const FrameContext& context, Scene& scene) {
         entry.voice.cone_inner_degrees = source->cone_inner_degrees;
         entry.voice.cone_outer_degrees = source->cone_outer_degrees;
         entry.voice.cone_outer_gain = source->cone_outer_gain;
+        entry.voice.fade_in_seconds = source->fade_in_seconds;
+        entry.voice.fade_out_seconds = source->fade_out_seconds;
         entry.voice.stream_channels = streaming ? entry.stream->format().channels : 0;
         // Position comes from the node's world transform, never a transform of
         // the source's own. Computed fresh each frame so a moving node attenuates
@@ -284,11 +286,29 @@ void AudioSystem::update(const FrameContext& context, Scene& scene) {
                     source->start_position(entry.voice.clip->frame_count(), entry.voice.clip->sample_rate());
                 entry.voice.finished = false;
                 entry.voice.playing = true;
+                // A play request cancels a fade-out in progress and begins the
+                // fade-in again from zero, so a restarted cue sounds the same as a
+                // fresh one.
+                entry.voice.stopping = false;
+                entry.voice.stop_frames = 0;
+                entry.voice.fade_frames = 0;
+                entry.voice.fade_gain = entry.voice.fade_in_seconds > 0.0f ? 0.0f : 1.0f;
                 if (entry.stream != nullptr) {
                     const AudioFormat format = entry.stream->format();
                     static_cast<void>(entry.stream->seek(
                         static_cast<u64>(source->start_position(entry.stream->frame_count(), format.sample_rate))));
                 }
+            }
+        }
+
+        // An explicit stop() ramps the voice down over its fade-out and releases
+        // it when the ramp ends. With no fade-out authored the mixer releases it
+        // on the next mix, which is exactly the pre-fade stop.
+        if (source->stop_requested) {
+            source->stop_requested = false;
+            if (entry.voice.playing && !entry.voice.stopping) {
+                entry.voice.stopping = true;
+                entry.voice.stop_frames = 0;
             }
         }
 

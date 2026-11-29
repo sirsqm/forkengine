@@ -2594,3 +2594,184 @@ TEST_CASE("the system derives a moving source's velocity and applies Doppler") {
     system.update(step(0.05f), scene);
     CHECK(system.last_peak() > 0.0f);
 }
+
+// ---------------------------------------------------------------------------
+// Fades: the authored ramp into a voice and out of it on stop()
+// ---------------------------------------------------------------------------
+
+TEST_CASE("fade_envelope is total and an unconfigured voice is at full gain") {
+    audio::Voice voice;
+    CHECK(audio::fade_envelope(voice, 0, 8000) == doctest::Approx(1.0f));
+    CHECK(audio::fade_envelope(voice, 400, 8000) == doctest::Approx(1.0f));
+
+    // A zero sample rate has no time base, so both ramps are bypassed rather
+    // than read as an instant fade.
+    voice.fade_in_seconds = 0.5f;
+    voice.stopping = true;
+    voice.fade_out_seconds = 0.5f;
+    CHECK(audio::fade_envelope(voice, 0, 0) == doctest::Approx(1.0f));
+
+    // A fade-in ramps 0 to 1 over its length, measured from the voice's own
+    // counter, and is clamped after that.
+    audio::Voice ramp;
+    ramp.fade_in_seconds = 8.0f / 8000.0f;
+    CHECK(audio::fade_envelope(ramp, 0, 8000) == doctest::Approx(0.0f));
+    CHECK(audio::fade_envelope(ramp, 4, 8000) == doctest::Approx(0.5f));
+    CHECK(audio::fade_envelope(ramp, 8, 8000) == doctest::Approx(1.0f));
+    ramp.fade_frames = 4;
+    CHECK(audio::fade_envelope(ramp, 4, 8000) == doctest::Approx(1.0f));
+
+    // A stop without a fade-out is silent at once - the pre-fade stop.
+    audio::Voice stopped;
+    stopped.stopping = true;
+    CHECK(audio::fade_envelope(stopped, 0, 8000) == doctest::Approx(0.0f));
+
+    // A fade-out falls to zero at the end of its length.
+    audio::Voice out;
+    out.stopping = true;
+    out.fade_out_seconds = 8.0f / 8000.0f;
+    CHECK(audio::fade_envelope(out, 0, 8000) == doctest::Approx(1.0f));
+    CHECK(audio::fade_envelope(out, 4, 8000) == doctest::Approx(0.5f));
+    CHECK(audio::fade_envelope(out, 8, 8000) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("the mixer ramps a voice's gain per sample over its fade-in") {
+    auto clip = mono_clip(8000, std::vector<f32>(16, 1.0f));
+    audio::Voice voice;
+    voice.clip = clip.get();
+    voice.loop = true;
+    voice.fade_in_seconds = 8.0f / 8000.0f;
+
+    f32 output[8] = {};
+    CHECK(audio::mix_voices(&voice, 1, output, 8, 1, 8000) == doctest::Approx(7.0f / 8.0f));
+    for (u32 i = 0; i < 8; ++i) {
+        CHECK(output[i] == doctest::Approx(static_cast<f32>(i) / 8.0f));
+    }
+    CHECK(voice.fade_frames == 8);
+    CHECK(voice.fade_gain == doctest::Approx(7.0f / 8.0f));
+    CHECK(voice.playing);
+
+    // The ramp continues from where it left off, reaching full gain.
+    f32 more[8] = {};
+    CHECK(audio::mix_voices(&voice, 1, more, 8, 1, 8000) == doctest::Approx(1.0f));
+    for (u32 i = 0; i < 8; ++i) {
+        CHECK(more[i] == doctest::Approx(1.0f));
+    }
+    CHECK(voice.fade_gain == doctest::Approx(1.0f));
+}
+
+TEST_CASE("a stopping voice ramps to silence and is released when the fade-out ends") {
+    auto clip = mono_clip(8000, std::vector<f32>(64, 1.0f));
+    audio::Voice voice;
+    voice.clip = clip.get();
+    voice.loop = true;
+    voice.fade_out_seconds = 8.0f / 8000.0f;
+    voice.stopping = true;
+
+    f32 output[8] = {};
+    CHECK(audio::mix_voices(&voice, 1, output, 8, 1, 8000) == doctest::Approx(1.0f));
+    for (u32 i = 0; i < 8; ++i) {
+        CHECK(output[i] == doctest::Approx(1.0f - static_cast<f32>(i) / 8.0f));
+    }
+    CHECK(voice.stop_frames == 8);
+    CHECK_FALSE(voice.playing);
+}
+
+TEST_CASE("a stop with no fade-out releases a voice immediately, as before fades") {
+    auto clip = mono_clip(8000, std::vector<f32>(16, 1.0f));
+    audio::Voice voice;
+    voice.clip = clip.get();
+    voice.loop = true;
+    voice.stopping = true;
+
+    f32 output[4] = {};
+    CHECK(audio::mix_voices(&voice, 1, output, 4, 1, 8000) == doctest::Approx(0.0f));
+    CHECK(output[0] == doctest::Approx(0.0f));
+    CHECK_FALSE(voice.playing);
+    CHECK(voice.fade_gain == doctest::Approx(0.0f));
+}
+
+TEST_CASE("a play request ramps the gain from zero over the fade-in") {
+    audio::NullAudioDevice device;
+    REQUIRE(device.open(8000, 1));
+    REQUIRE_FALSE(device.start());
+
+    audio::AudioSystem system(&device);
+    Scene scene;
+    Node* node = scene.create_node("Music");
+    auto* source = node->add_component<audio::AudioSource>();
+    source->clip = mono_clip(8000, std::vector<f32>(64, 1.0f));
+    source->loop = true;
+    source->play_on_start = true;
+    source->fade_in_seconds = 8.0f / 8000.0f;
+
+    // Eight output frames: the ramp covers 0..7/8, so the loudest frame is 7/8.
+    system.update(step(0.001f), scene);
+    CHECK(system.last_peak() == doctest::Approx(7.0f / 8.0f));
+    // Past the ramp length the voice is at the authored gain.
+    system.update(step(0.001f), scene);
+    CHECK(system.last_peak() == doctest::Approx(1.0f));
+}
+
+TEST_CASE("stop() fades a source out and then releases it") {
+    audio::NullAudioDevice device;
+    REQUIRE(device.open(8000, 1));
+    REQUIRE_FALSE(device.start());
+
+    audio::AudioSystem system(&device);
+    Scene scene;
+    Node* node = scene.create_node("Music");
+    auto* source = node->add_component<audio::AudioSource>();
+    source->clip = mono_clip(8000, std::vector<f32>(64, 1.0f));
+    source->loop = true;
+    source->play_on_start = true;
+    source->fade_out_seconds = 8.0f / 8000.0f;
+
+    system.update(step(0.001f), scene);
+    CHECK(system.playing_voice_count() == 1);
+
+    source->stop();
+    CHECK(source->stop_requested);
+
+    // Three frames of the eight-frame ramp: the request is honoured and the
+    // envelope is still falling.
+    system.update(step(3.0f / 8000.0f), scene);
+    CHECK_FALSE(source->stop_requested);
+    CHECK(system.playing_voice_count() == 1);
+    CHECK(system.last_peak() == doctest::Approx(1.0f));
+
+    system.update(step(3.0f / 8000.0f), scene);
+    CHECK(system.last_peak() == doctest::Approx(0.625f));
+
+    // The ramp ends inside this update, so the voice is released.
+    system.update(step(3.0f / 8000.0f), scene);
+    CHECK(system.playing_voice_count() == 0);
+
+    // A later play() restarts it and the fade-in/fade-out state is fresh.
+    source->play();
+    system.update(step(0.001f), scene);
+    CHECK(system.playing_voice_count() == 1);
+    CHECK_FALSE(source->stop_requested);
+}
+
+TEST_CASE("stop() with no fade-out silences a source on the next update") {
+    audio::NullAudioDevice device;
+    REQUIRE(device.open(8000, 1));
+    REQUIRE_FALSE(device.start());
+
+    audio::AudioSystem system(&device);
+    Scene scene;
+    Node* node = scene.create_node("Music");
+    auto* source = node->add_component<audio::AudioSource>();
+    source->clip = mono_clip(8000, std::vector<f32>(64, 1.0f));
+    source->loop = true;
+    source->play_on_start = true;
+
+    system.update(step(0.001f), scene);
+    CHECK(system.last_peak() == doctest::Approx(1.0f));
+
+    source->stop();
+    system.update(step(0.001f), scene);
+    CHECK(system.last_peak() == doctest::Approx(0.0f));
+    CHECK(system.playing_voice_count() == 0);
+}

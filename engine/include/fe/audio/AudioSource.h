@@ -144,6 +144,15 @@ public:
     // source that names it, so a volume change on a bus affects them all at once.
     std::string bus_name{};
 
+    // Seconds the gain takes to reach `gain` from silence when the voice starts,
+    // and seconds it takes to fall back to silence when stop() is called. Zero
+    // (the default) is the pre-fade behaviour: the voice starts at full gain and
+    // a stop releases it immediately, so an existing scene sounds exactly as it
+    // did. The ramp is applied per output sample by the mixer, so it is audible
+    // as a fade rather than a stepped volume change.
+    f32 fade_in_seconds = 0.0f;
+    f32 fade_out_seconds = 0.0f;
+
     [[nodiscard]] bool has_clip() const noexcept { return clip != nullptr; }
 
     // Restarts the source from the top of its clip on the next update. This is
@@ -157,6 +166,15 @@ public:
     // Set by play(), cleared by the AudioSystem when it is honoured. Exposed so
     // the behavior is observable rather than hidden in a private flag.
     bool play_requested = false;
+
+    // Asks the voice to fade out over `fade_out_seconds` and then release. The
+    // AudioSystem consumes the request and clears the flag, the same way play()
+    // works; a zero fade-out releases on the next update, which is what stopping
+    // a source did before fades existed.
+    void stop() noexcept { stop_requested = true; }
+
+    // Set by stop(), cleared by the AudioSystem when it is honoured.
+    bool stop_requested = false;
 };
 
 } // namespace fe::audio

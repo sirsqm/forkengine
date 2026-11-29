@@ -96,6 +96,30 @@ f32 smoothed_pan(f32 current, f32 target, f32 elapsed_seconds, f32 time_constant
     return std::clamp(from + (to - from) * alpha, -1.0f, 1.0f);
 }
 
+f32 fade_envelope(const Voice& voice, u64 output_frame, u32 output_sample_rate) noexcept {
+    if (output_sample_rate == 0) {
+        return 1.0f;
+    }
+    const f64 rate = static_cast<f64>(output_sample_rate);
+
+    f32 envelope = 1.0f;
+    if (voice.fade_in_seconds > 0.0f) {
+        const f64 elapsed = static_cast<f64>(voice.fade_frames + output_frame) / rate;
+        const f32 ramp = static_cast<f32>(std::clamp(elapsed / static_cast<f64>(voice.fade_in_seconds), 0.0, 1.0));
+        envelope *= ramp;
+    }
+    if (voice.stopping) {
+        if (voice.fade_out_seconds <= 0.0f) {
+            return 0.0f;
+        }
+        const f64 elapsed = static_cast<f64>(voice.stop_frames + output_frame) / rate;
+        const f32 ramp =
+            static_cast<f32>(std::clamp(1.0 - elapsed / static_cast<f64>(voice.fade_out_seconds), 0.0, 1.0));
+        envelope *= ramp;
+    }
+    return envelope;
+}
+
 f32 shadow_strength(const Voice& voice, const MixParams& params) noexcept {
     // A non-positional voice has no place in space; a listener with no facing
     // has no front or back; and the cue is opt-in. Each of those leaves the
@@ -306,6 +330,13 @@ f32 add_streamed_voice(Voice& voice, const f32* samples, u32 source_frames, u32 
     if (samples == nullptr || output == nullptr || source_frames == 0 || frames == 0 || out_channels == 0) {
         return 0.0f;
     }
+    // A stop with no fade-out releases the voice at once, exactly as mix_voices
+    // does for a clip voice.
+    if (voice.stopping && voice.fade_out_seconds <= 0.0f) {
+        voice.playing = false;
+        voice.fade_gain = 0.0f;
+        return 0.0f;
+    }
     // The level is resolved exactly as a clip voice's is, then the master gain is
     // applied here because mix_voices already folded it into the sum these
     // samples are added to. The pan smoothing step uses this call's duration, so
@@ -341,6 +372,7 @@ f32 add_streamed_voice(Voice& voice, const f32* samples, u32 source_frames, u32 
     // never touched.
     const f32 shadow_coefficient = head_shadow_coefficient(params.head_shadow_cutoff_hz, output_sample_rate);
 
+    u64 produced = 0;
     for (u32 f = 0; f < frames; ++f) {
         const u64 source_frame = static_cast<u64>(static_cast<f64>(f) * ratio);
         if (source_frame >= source_frames) {
@@ -349,13 +381,26 @@ f32 add_streamed_voice(Voice& voice, const f32* samples, u32 source_frames, u32 
             break;
         }
         const usize base = static_cast<usize>(f) * out_channels;
+        const f32 envelope = fade_envelope(voice, produced, output_sample_rate);
+        voice.fade_gain = envelope;
         for (u32 c = 0; c < out_channels; ++c) {
             const f32 channel_gain = c == 0 ? left_gain : (c == 1 ? right_gain : 1.0f);
-            const f32 raw = block_sample(samples, source_channels, source_frame, c) * level * channel_gain;
+            const f32 raw = block_sample(samples, source_channels, source_frame, c) * level * envelope * channel_gain;
             f32& state =
                 c == 0 ? voice.shadow_state_left : (c == 1 ? voice.shadow_state_right : voice.shadow_state_left);
             output[base + c] += head_shadow_sample(raw, voice.shadow, shadow_coefficient, state);
         }
+        ++produced;
+    }
+    voice.fade_frames += produced;
+    if (voice.stopping) {
+        voice.stop_frames += produced;
+    }
+
+    if (voice.stopping && voice.fade_out_seconds > 0.0f && output_sample_rate > 0 &&
+        static_cast<f64>(voice.stop_frames) + 1e-6 >=
+            static_cast<f64>(voice.fade_out_seconds) * static_cast<f64>(output_sample_rate)) {
+        voice.playing = false;
     }
 
     f32 peak = 0.0f;
@@ -386,6 +431,16 @@ f32 mix_voices(Voice* voices, usize voice_count, f32* output, u32 frames, u32 ou
     for (usize v = 0; v < voice_count; ++v) {
         Voice& voice = voices[v];
         if (!voice.active()) {
+            continue;
+        }
+
+        // A stop with no fade-out releases the voice immediately: the envelope is
+        // silent, so there is nothing left to mix. This is the pre-fade stop,
+        // exactly, and it is also what keeps a zero fade-out from holding a voice
+        // alive for a ramp it does not have.
+        if (voice.stopping && voice.fade_out_seconds <= 0.0f) {
+            voice.playing = false;
+            voice.fade_gain = 0.0f;
             continue;
         }
 
@@ -435,6 +490,10 @@ f32 mix_voices(Voice* voices, usize voice_count, f32* output, u32 frames, u32 ou
         const f64 ratio = (static_cast<f64>(clip.sample_rate()) / output_rate) * static_cast<f64>(voice.pitch) *
                           static_cast<f64>(doppler);
 
+        // The fade ramp advances once per *mixed* frame, so it is counted here and
+        // added to the voice's counters after the loop; incrementing them inside
+        // the loop would advance the envelope twice per output frame.
+        u64 produced = 0;
         for (u32 f = 0; f < frames; ++f) {
             if (voice.position >= static_cast<f64>(clip_frames)) {
                 if (voice.loop) {
@@ -449,18 +508,32 @@ f32 mix_voices(Voice* voices, usize voice_count, f32* output, u32 frames, u32 ou
 
             const u64 read_frame = static_cast<u64>(voice.position);
             const usize base = static_cast<usize>(f) * out_channels;
+            const f32 envelope = fade_envelope(voice, produced, output_sample_rate);
+            voice.fade_gain = envelope;
             for (u32 c = 0; c < out_channels; ++c) {
                 // Channels 0 and 1 carry the pan; a third or later channel is
                 // centred (pan_gain returns 1 for it), and a mono output never
                 // reaches here with pan_active true.
                 const f32 channel_gain = c == 0 ? left_gain : (c == 1 ? right_gain : 1.0f);
-                const f32 raw = clip_sample(clip, read_frame, c) * level * channel_gain;
+                const f32 raw = clip_sample(clip, read_frame, c) * level * envelope * channel_gain;
                 f32& state =
                     c == 0 ? voice.shadow_state_left : (c == 1 ? voice.shadow_state_right : voice.shadow_state_left);
                 output[base + c] += head_shadow_sample(raw, voice.shadow, shadow_coefficient, state);
             }
             voice.position += ratio;
             ++voice.frames_played;
+            ++produced;
+        }
+        voice.fade_frames += produced;
+        if (voice.stopping) {
+            voice.stop_frames += produced;
+        }
+
+        // The fade-out is complete: release the voice, so the AudioSystem drops it
+        // the same way it drops a finished one-shot.
+        if (voice.stopping && voice.fade_out_seconds > 0.0f &&
+            static_cast<f64>(voice.stop_frames) + 1e-6 >= static_cast<f64>(voice.fade_out_seconds) * output_rate) {
+            voice.playing = false;
         }
     }
 
