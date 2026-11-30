@@ -7,6 +7,7 @@
 #include "fe/resources/Resource.h"
 #include "fe/resources/Texture2DLoader.h"
 #include "fe/scene/Camera2D.h"
+#include "fe/scene/Camera2DFollow.h"
 #include "fe/scene/Sprite2D.h"
 #include "fe/scene/SpriteAnimator.h"
 
@@ -81,6 +82,23 @@ void register_camera2d(Registry& registry) {
     registry.register_type(std::move(desc));
 }
 
+void register_camera2d_follow(Registry& registry) {
+    Camera2DFollow defaults;
+
+    TypeDesc desc;
+    desc.name = Camera2DFollow::kTypeName;
+    desc.factory = [] { return std::unique_ptr<Component>(std::make_unique<Camera2DFollow>()); };
+
+    desc.properties.push_back(
+        make_scalar<Camera2DFollow, Uuid>("target", &Camera2DFollow::target, ValueKind::Uuid, &defaults));
+    desc.properties.push_back(make_scalar<Camera2DFollow, f32>("smoothing_time", &Camera2DFollow::smoothing_time,
+                                                               ValueKind::Float, &defaults));
+    desc.properties.push_back(
+        make_vector_group<Camera2DFollow, Vec2>("deadzone", &Camera2DFollow::deadzone, "Vec2", {"x", "y"}));
+
+    registry.register_type(std::move(desc));
+}
+
 void register_sprite_animator(Registry& registry) {
     SpriteAnimator defaults;
 
@@ -112,6 +130,7 @@ void register_builtin_types() {
     Registry& registry = Registry::instance();
     register_sprite2d(registry);
     register_camera2d(registry);
+    register_camera2d_follow(registry);
     register_sprite_animator(registry);
 }
 

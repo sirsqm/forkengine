@@ -35,6 +35,7 @@ add_executable(fork_engine_tests
     src/test_joints3d.cpp
     src/test_reflect.cpp
     src/test_systems.cpp
+    src/test_camera2d_follow.cpp
     src/test_animation_state_machine.cpp
     src/test_skeletal_animation.cpp
     src/test_skeletal_state_machine.cpp
