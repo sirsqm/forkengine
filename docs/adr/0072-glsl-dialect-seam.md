@@ -62,10 +62,10 @@ The properties that make it a seam rather than a helper:
   and nothing more. A future dialect with a different structure would extend the
   function rather than grow a GLSL front end; the function's purity makes that a
   local change.
-- The precision check treats any `precision` token as a declaration. A source that
-  mentions the word only inside a comment would suppress the injection; the
-  engine's own sources do not, and the cost of being wrong (a compile error under
-  ES) is loud rather than silent.
+- The precision check recognises a `precision` declaration statement and ignores
+  comments and identifiers. A source that merely mentions the word cannot
+  suppress the injection, so prose or a `precision_scale` uniform cannot
+  reintroduce the failure the seam exists to prevent.
 
 ## Alternatives considered
 

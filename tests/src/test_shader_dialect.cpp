@@ -152,6 +152,71 @@ TEST_CASE("a source with no version directive and leading whitespace still start
     CHECK(count_occurrences(out, "precision highp float;") == 1);
 }
 
+TEST_CASE("a comment that mentions precision does not suppress the injection") {
+    // A substring search for "precision" would treat this prose as a
+    // declaration and inject nothing, and the fragment shader would then fail
+    // to compile under GLSL ES with "no precision specified for float".
+    constexpr std::string_view source = R"glsl(#version 330 core
+
+// The default precision is handled by the engine.
+out vec4 frag_color;
+
+void main() {
+    frag_color = vec4(1.0);
+}
+)glsl";
+    const std::string out = translate_shader_source(ShaderDialect::Es, ShaderStage::Fragment, source);
+    CHECK(count_occurrences(out, "precision highp float;") == 1);
+    CHECK(count_occurrences(out, "precision highp int;") == 1);
+}
+
+TEST_CASE("an identifier containing precision does not suppress the injection") {
+    constexpr std::string_view source = R"glsl(#version 330 core
+
+uniform float precision_scale;
+
+out vec4 frag_color;
+
+void main() {
+    frag_color = vec4(precision_scale);
+}
+)glsl";
+    const std::string out = translate_shader_source(ShaderDialect::Es, ShaderStage::Fragment, source);
+    CHECK(count_occurrences(out, "precision highp float;") == 1);
+    CHECK(out.find("uniform float precision_scale;") != std::string::npos);
+}
+
+TEST_CASE("a precision inside a block comment does not suppress the injection") {
+    constexpr std::string_view source = R"glsl(#version 330 core
+
+/* precision highp float; is added by the seam */
+out vec4 frag_color;
+
+void main() {
+    frag_color = vec4(1.0);
+}
+)glsl";
+    const std::string out = translate_shader_source(ShaderDialect::Es, ShaderStage::Fragment, source);
+    CHECK(count_occurrences(out, "precision highp float;") == 2); // the comment plus the injection
+}
+
+TEST_CASE("a real precision declaration is still recognised past a comment") {
+    constexpr std::string_view source = R"glsl(#version 330 core
+
+// Author's own choice.
+precision mediump float;
+
+out vec4 frag_color;
+
+void main() {
+    frag_color = vec4(1.0);
+}
+)glsl";
+    const std::string out = translate_shader_source(ShaderDialect::Es, ShaderStage::Fragment, source);
+    CHECK(count_occurrences(out, "precision mediump float;") == 1);
+    CHECK(out.find("precision highp float;") == std::string::npos);
+}
+
 // ---------------------------------------------------------------------------
 // Wiring the seam into the device (docs/SHIPPING_QUEUE.md,
 // `shader-dialect-wiring`).

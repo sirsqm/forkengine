@@ -23,12 +23,75 @@ constexpr std::string_view kEsVersion = "#version 300 es";
     return line.starts_with("#version");
 }
 
-// True when the fragment source already sets the default float precision.
+// Removes line and block comments so a `precision` written in prose is not
+// mistaken for a declaration. Newlines are kept so line boundaries survive.
+[[nodiscard]] std::string without_comments(std::string_view source) {
+    std::string out;
+    out.reserve(source.size());
+    bool block = false;
+    bool line = false;
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        const char c = source[i];
+        if (block) {
+            if (c == '*' && i + 1 < source.size() && source[i + 1] == '/') {
+                block = false;
+                ++i;
+            } else if (c == '\n') {
+                out.push_back(c);
+            }
+            continue;
+        }
+        if (line) {
+            if (c == '\n') {
+                line = false;
+                out.push_back(c);
+            }
+            continue;
+        }
+        if (c == '/' && i + 1 < source.size() && source[i + 1] == '/') {
+            line = true;
+            ++i;
+            continue;
+        }
+        if (c == '/' && i + 1 < source.size() && source[i + 1] == '*') {
+            block = true;
+            ++i;
+            continue;
+        }
+        out.push_back(c);
+    }
+    return out;
+}
+
+// True when the fragment source already sets a default precision.
 // GLSL ES accepts `precision highp float;`, `precision mediump float;`, and
 // `precision lowp float;`; any of them satisfies the requirement, so the check
-// looks for the declaration form rather than one specific qualifier.
-[[nodiscard]] bool declares_precision(std::string_view source) noexcept {
-    return source.find("precision") != std::string_view::npos;
+// looks for the declaration form rather than one specific qualifier. It matches
+// a statement that *starts* with the `precision` token: a substring search
+// would be satisfied by a comment or by an identifier such as `precision_scale`
+// and then inject nothing, which is a hard compile error under GLSL ES.
+[[nodiscard]] bool declares_precision(std::string_view source) {
+    const std::string code = without_comments(source);
+    std::size_t pos = 0;
+    while (pos < code.size()) {
+        std::size_t end = code.find('\n', pos);
+        if (end == std::string::npos) {
+            end = code.size();
+        }
+        std::string_view line(code.data() + pos, end - pos);
+        const std::size_t first = line.find_first_not_of(" \t\r");
+        if (first != std::string_view::npos) {
+            line.remove_prefix(first);
+            constexpr std::string_view kKeyword = "precision";
+            if (line.starts_with(kKeyword) && line.size() > kKeyword.size() &&
+                (line[kKeyword.size()] == ' ' || line[kKeyword.size()] == '\t') &&
+                line.find(';') != std::string_view::npos) {
+                return true;
+            }
+        }
+        pos = end + 1;
+    }
+    return false;
 }
 
 // Appends `source` with every line that is a version directive rewritten to
