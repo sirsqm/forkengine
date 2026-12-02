@@ -16,10 +16,15 @@ std::string Device::compiled_shader_source(ShaderStage stage, std::string_view s
     return translate_shader_source(shader_dialect(), stage, source);
 }
 
-Result<std::unique_ptr<Device>> create_device(Window& window) {
+Result<std::unique_ptr<Device>> create_device(Window& window, ShaderDialect dialect) {
     // Backend selection lives here and nowhere else. Adding a second backend
     // means adding a factory and a branch, not touching the rest of the engine.
-    return opengl::create_opengl_device(window);
+    return opengl::create_opengl_device(window, dialect);
+}
+
+Result<std::unique_ptr<Device>> create_device(Window& window) {
+    // The platform's own context decides the dialect when the caller does not.
+    return create_device(window, default_shader_dialect());
 }
 
 Result<std::unique_ptr<Device>> create_null_device() {

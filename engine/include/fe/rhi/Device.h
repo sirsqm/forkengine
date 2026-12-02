@@ -31,6 +31,11 @@ namespace rhi {
 // is satisfied by construction; it is stated here so it is not violated later.
 class Device {
 public:
+    // A device is created with its dialect and keeps it for its whole life. The
+    // value comes from the factory below (or from the platform default), never
+    // from a renderer or a shader: the choice is made once, at creation.
+    explicit Device(ShaderDialect dialect) : dialect_(dialect) {}
+
     virtual ~Device() = default;
 
     [[nodiscard]] virtual const char* backend_name() const noexcept = 0;
@@ -39,11 +44,12 @@ public:
     [[nodiscard]] virtual std::string info() const = 0;
 
     // --- Shader dialect ----------------------------------------------------
-    // The GLSL dialect this device compiles its shaders for. A backend chooses
-    // it once, when the device is created, and every shader that device builds
-    // is translated for it: the dialect is never a parameter of create_shader
-    // and never named by a renderer or a shader string.
-    [[nodiscard]] virtual ShaderDialect shader_dialect() const noexcept = 0;
+    // The GLSL dialect this device compiles its shaders for, fixed when the
+    // device was constructed. Every shader the device builds is translated for
+    // it: the dialect is never a parameter of create_shader and never named by a
+    // renderer or a shader string. Not virtual, because a dialect that could
+    // change after creation is exactly the per-shader choice this seam forbids.
+    [[nodiscard]] ShaderDialect shader_dialect() const noexcept { return dialect_; }
 
     // The source this device hands its compiler for `stage`: `source` translated
     // for shader_dialect(). create_shader() calls this, so the dialect is applied
@@ -161,13 +167,24 @@ public:
     // queue: the null device never touches a graphics API, so it can neither
     // raise nor miss an error.
     [[nodiscard]] virtual std::vector<std::string> drain_errors() { return {}; }
+
+private:
+    ShaderDialect dialect_;
 };
 
-// Creates the default graphics device for `window`.
+// Creates the default graphics device for `window`, compiling shaders for
+// `dialect`.
 //
 // The window must already own a current graphics context. Returns an Error if
 // the backend's entry points cannot be resolved (for example, a driver that
 // does not provide an OpenGL 3.3 core context).
+[[nodiscard]] Result<std::unique_ptr<Device>> create_device(Window& window, ShaderDialect dialect);
+
+// Creates the default graphics device for `window` with the running platform's
+// dialect (default_shader_dialect()): GLSL ES 3.00 in a browser, GLSL 330 core
+// on the desktop. The overload that names a dialect exists so a host can create
+// a device for a context that differs from the platform default, and so a test
+// can observe that creation is where the dialect is fixed.
 [[nodiscard]] Result<std::unique_ptr<Device>> create_device(Window& window);
 
 // Creates a null (headless) device: inert resources, no-op commands, no

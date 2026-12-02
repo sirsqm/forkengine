@@ -22,6 +22,14 @@ enum class ShaderDialect : u8 {
     Es,          // `#version 300 es`, the GLSL ES 3.00 profile (WebGL2, GLES3).
 };
 
+// The dialect the running platform's graphics context speaks.
+//
+// This is the value the RHI uses when it creates a device without being told a
+// dialect: WebGL2 speaks GLSL ES 3.00, every desktop context the engine targets
+// speaks GLSL 330 core. The platform is a property of the build, so this is a
+// compile-time choice made once, in one place, instead of every shader guessing.
+[[nodiscard]] ShaderDialect default_shader_dialect() noexcept;
+
 // Which stage a source belongs to. Only the fragment stage needs an injected
 // default precision in the ES dialect, so the translation is stage-aware.
 enum class ShaderStage : u8 {

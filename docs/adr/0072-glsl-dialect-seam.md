@@ -44,9 +44,11 @@ The properties that make it a seam rather than a helper:
   translating twice never emits a second version directive or a duplicate
   precision.
 - **No renderer names a dialect.** The enum and the function live behind the RHI;
-  the backend selects the dialect once, where the device is created (a later queue
-  item, `shader-dialect-wiring`). Shader sources stay written once, in the desktop
-  dialect.
+  the dialect is a constructor argument of `Device`, so it is fixed when the
+  device is created and cannot be changed or chosen per shader afterwards.
+  `create_device(window)` supplies `default_shader_dialect()` (ES on the web,
+  desktop core elsewhere) and `create_device(window, dialect)` lets a host name
+  one explicitly. Shader sources stay written once, in the desktop dialect.
 
 ## Consequences
 

@@ -6,6 +6,15 @@
 #include <cstddef>
 
 namespace fe::rhi {
+
+ShaderDialect default_shader_dialect() noexcept {
+#if defined(FE_PLATFORM_WEB)
+    return ShaderDialect::Es;
+#else
+    return ShaderDialect::DesktopCore;
+#endif
+}
+
 namespace {
 
 constexpr std::string_view kEsVersion = "#version 300 es";

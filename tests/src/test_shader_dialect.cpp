@@ -234,11 +234,10 @@ namespace {
 // exercises production code rather than a reimplementation.
 class DialectDevice final : public rhi::Device {
 public:
-    explicit DialectDevice(rhi::ShaderDialect dialect) : dialect_(dialect) {}
+    explicit DialectDevice(rhi::ShaderDialect dialect) : rhi::Device(dialect) {}
 
     [[nodiscard]] const char* backend_name() const noexcept override { return "dialect-test"; }
     [[nodiscard]] std::string info() const override { return "dialect test device"; }
-    [[nodiscard]] rhi::ShaderDialect shader_dialect() const noexcept override { return dialect_; }
 
     Result<rhi::ShaderRef> create_shader(const rhi::ShaderDesc& desc) override {
         vertex_seen = compiled_shader_source(rhi::ShaderStage::Vertex, desc.vertex_source);
@@ -290,8 +289,6 @@ private:
     private:
         std::string name_;
     };
-
-    rhi::ShaderDialect dialect_;
 };
 
 } // namespace
@@ -321,6 +318,18 @@ TEST_CASE("the device applies its dialect at creation, not the caller") {
     CHECK(es.vertex_seen.find("#version 330 core") == std::string::npos);
     CHECK(es.fragment_seen.find("#version 300 es") != std::string::npos);
     CHECK(count_occurrences(es.fragment_seen, "precision highp float;") == 1);
+}
+
+TEST_CASE("the platform default is the dialect a device created without one reports") {
+    // A browser's context is WebGL2, whose shading language is GLSL ES 3.00;
+    // every desktop context the engine targets is GLSL 330 core. The test suite
+    // only builds for desktop, but the branch is written the same way as the
+    // engine's so the expectation stays honest if it ever runs elsewhere.
+#if defined(FE_PLATFORM_WEB)
+    CHECK(default_shader_dialect() == rhi::ShaderDialect::Es);
+#else
+    CHECK(default_shader_dialect() == rhi::ShaderDialect::DesktopCore);
+#endif
 }
 
 TEST_CASE("compiled_shader_source is exactly translate_shader_source for the device dialect") {
