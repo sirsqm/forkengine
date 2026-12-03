@@ -91,6 +91,7 @@ TEST_CASE("the default play schedule includes the physics system") {
     CHECK(session.schedule().find("Physics2DSystem") != nullptr);
     CHECK(session.schedule().find("Physics3DSystem") != nullptr);
     CHECK(session.schedule().find("SpriteAnimationSystem") != nullptr);
+    CHECK(session.schedule().find("TilemapAnimationSystem") != nullptr);
 }
 
 TEST_CASE("the default play schedule includes both navigation systems") {

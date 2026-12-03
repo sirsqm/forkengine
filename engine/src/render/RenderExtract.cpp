@@ -130,7 +130,10 @@ void flatten_nodes(const Scene& scene, std::vector<const Node*>& out) {
     out.tilemap = &map;
     out.world = node_world * Mat4::translation(Vec3{local_x, local_y, 0.0f});
     out.size = map.tile_size;
-    out.uv = map.tile_uv(tile);
+    // The authored cell is a tile *slot*: an animated slot draws whichever
+    // frame the playback clock has reached. A map with no animation resolves to
+    // the authored index unchanged.
+    out.uv = map.tile_uv(map.animated_tile(tile));
     out.color = map.color;
     out.layer = map.layer;
     return true;

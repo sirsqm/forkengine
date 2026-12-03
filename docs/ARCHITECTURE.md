@@ -521,6 +521,13 @@ the sprite quad test, and a map batches with the sprites by `(layer, texture)`. 
 100×100 level is one component and one draw call per texture per layer, not ten
 thousand nodes ([ADR-0062](adr/0062-tilemaps.md)).
 
+An animated tile is still one instance. The authored cell is a *slot*:
+`Tilemap::animated_tile` resolves it to a frame at the map's playback clock, and
+`tile_uv` turns that frame into UVs, so extraction stays a pure read and the
+grid is never rewritten. `TilemapAnimationSystem` advances the clock once per
+frame; a map with no animations resolves every cell to itself and the document
+shape is unchanged ([ADR-0163](adr/0163-animated-tiles.md)).
+
 **3D** is a separate renderer with its own pass structure, sharing the same
 `rhi::Device` (see [ADR-0010](adr/0010-3d-rendering-foundation.md)). The 2D and
 3D paths are not forced into one abstraction; they have different data and

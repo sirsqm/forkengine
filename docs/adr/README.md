@@ -168,6 +168,7 @@ rather than editing it.
 | [0160](0160-3d-transparency-and-particles.md) | 3D transparency and particle billboards | Accepted |
 | [0161](0161-cascaded-directional-shadows.md) | Cascaded directional shadows | Accepted |
 | [0162](0162-view-matrix-rows.md) | The view matrix's basis vectors are rows | Accepted |
+| [0163](0163-animated-tiles.md) | Animated tiles on the tilemap's own clock | Accepted |
 
 ## Format
 

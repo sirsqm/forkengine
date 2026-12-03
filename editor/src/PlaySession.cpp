@@ -13,6 +13,7 @@
 #include "fe/runtime/AudioListenerSystem.h"
 #include "fe/scene/Camera2D.h"
 #include "fe/systems/SpriteAnimationSystem.h"
+#include "fe/systems/TilemapAnimationSystem.h"
 #include "fe/vfx/ParticleSystem.h"
 
 namespace fe::editor {
@@ -62,6 +63,12 @@ void PlaySession::register_default_systems() {
     // the editor added) in place, and only add the defaults that are missing.
     if (schedule_.find("SpriteAnimationSystem") == nullptr) {
         schedule_.add_system<SpriteAnimationSystem>();
+    }
+    // Tilemap animation advances on the same frame as sprite animation. The
+    // system is a no-op on a scene with no animated map, so play mode does not
+    // have to know whether the level it is about to play uses one.
+    if (schedule_.find("TilemapAnimationSystem") == nullptr) {
+        schedule_.add_system<TilemapAnimationSystem>();
     }
     // Physics runs after animation, so a body's transform is integrated against
     // the state the other systems produced this frame. The order is the

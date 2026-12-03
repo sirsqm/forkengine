@@ -48,6 +48,7 @@
 #include "fe/runtime/Application.h"
 #include "fe/runtime/AudioListenerSystem.h"
 #include "fe/scene/Scene.h"
+#include "fe/scene/Tilemap.h"
 #include "fe/script/ScriptBinding.h"
 #include "fe/script/ScriptHost.h"
 #include "fe/script/ScriptLibrary.h"
@@ -55,6 +56,7 @@
 #include "fe/script/ScriptSystem.h"
 #include "fe/serialization/SceneSerializer.h"
 #include "fe/systems/SceneSchedule.h"
+#include "fe/systems/TilemapAnimationSystem.h"
 #include "fe/vfx/ParticleEmitter3D.h"
 #include "fe/vfx/ParticleSystem.h"
 
@@ -289,6 +291,14 @@ protected:
         // the collision response the step just produced, and a character would
         // walk through a wall.
         schedule().add_system<fe::ScriptSystem>(host_);
+
+        // Tilemap animation advances before physics and before the renderer
+        // reads the extracted UVs. Added only when the scene holds a tilemap,
+        // for the same reason physics and navigation are conditional; the
+        // system itself is a no-op on a map with no animations.
+        if (scene_has_component<fe::Tilemap>()) {
+            schedule().add_system<fe::TilemapAnimationSystem>();
+        }
 
         // Physics runs only for the dimensions the scene actually uses. A 2D game
         // must not pay for a 3D broad phase (or the reverse), and the player is

@@ -146,6 +146,7 @@ set(FE_ENGINE_SOURCES
     src/systems/System.cpp
     src/systems/SceneSchedule.cpp
     src/systems/SpriteAnimationSystem.cpp
+    src/systems/TilemapAnimationSystem.cpp
     src/systems/Camera2DFollowSystem.cpp
     src/anim/AnimationStateMachine.cpp
     src/anim/AnimationStateMachineSystem.cpp

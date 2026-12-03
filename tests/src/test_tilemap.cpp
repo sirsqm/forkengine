@@ -25,6 +25,7 @@
 #include "fe/scene/Tilemap.h"
 #include "fe/scene/TilemapTypes.h"
 #include "fe/serialization/SceneSerializer.h"
+#include "fe/systems/TilemapAnimationSystem.h"
 
 #include <algorithm>
 #include <memory>
@@ -608,4 +609,182 @@ TEST_CASE("a tilemap and a sprite over it sort by layer into one pass") {
     CHECK((instances.front().tilemap == map));
     CHECK(instances.back().layer == 5);
     CHECK((instances.back().sprite == sprite));
+}
+
+// ---------------------------------------------------------------------------
+// Animated tiles: a tile slot cycles through frames on a clock the update
+// advances, and extraction reads the frame the clock has reached.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("an animated tile cycles through its frames and wraps to the first") {
+    Tilemap map;
+    map.columns = 4;
+    map.rows = 2;
+    map.animations.push_back(Tilemap::TileAnimation{3, {3, 5, 6}, 10.0f});
+
+    CHECK(map.animated_tile(3) == 3);
+    map.update(0.16f); // 1.6 frames in
+    CHECK(map.animated_tile(3) == 5);
+    map.update(0.16f); // 3.2 frames in: past the end, so wrap
+    CHECK(map.animated_tile(3) == 3);
+    map.update(0.16f); // 4.8 frames in
+    CHECK(map.animated_tile(3) == 5);
+}
+
+TEST_CASE("a tile with no animation, no frames, or no rate is drawn as itself") {
+    Tilemap map;
+    map.animations.push_back(Tilemap::TileAnimation{3, {3, 5}, 10.0f});
+    map.animations.push_back(Tilemap::TileAnimation{4, {}, 10.0f});
+    map.animations.push_back(Tilemap::TileAnimation{5, {5, 6}, 0.0f});
+
+    CHECK(map.animated_tile(7) == 7);
+    CHECK(map.animated_tile(4) == 4);
+    CHECK(map.animated_tile(5) == 5);
+    CHECK(map.animated_tile(Tilemap::kEmpty) == Tilemap::kEmpty);
+
+    map.update(1.0f);
+    CHECK(map.animated_tile(7) == 7);
+    CHECK(map.animated_tile(4) == 4);
+    CHECK(map.animated_tile(5) == 5);
+}
+
+TEST_CASE("a non-positive update does not move the clock") {
+    Tilemap map;
+    map.animations.push_back(Tilemap::TileAnimation{3, {3, 5}, 10.0f});
+    map.update(0.16f);
+    const f32 before = map.animation_time;
+    map.update(0.0f);
+    map.update(-1.0f);
+    CHECK(map.animation_time == doctest::Approx(before));
+}
+
+TEST_CASE("extracting an animated tile draws the frame the clock has reached") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 64, 32);
+
+    Scene scene;
+    Node* node = scene.create_node("Ground");
+    auto* map = node->add_component<Tilemap>();
+    map->texture = texture;
+    map->columns = 4;
+    map->rows = 2;
+    map->resize(1, 1, 3);
+    map->animations.push_back(Tilemap::TileAnimation{3, {3, 5, 6}, 10.0f});
+
+    const Vec4 frame0 = map->tile_uv(3);
+    const Vec4 frame1 = map->tile_uv(5);
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv.x == doctest::Approx(frame0.x));
+    CHECK(instances[0].uv.y == doctest::Approx(frame0.y));
+
+    map->update(0.16f);
+    instances.clear();
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv.x == doctest::Approx(frame1.x));
+    CHECK(instances[0].uv.y == doctest::Approx(frame1.y));
+
+    map->update(0.16f);
+    instances.clear();
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    // 3.2 frames in on a three-frame sequence wraps back to the first frame.
+    CHECK(instances[0].uv.x == doctest::Approx(frame0.x));
+    CHECK(instances[0].uv.y == doctest::Approx(frame0.y));
+}
+
+TEST_CASE("a map with no animation keeps its UVs across updates") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 64, 32);
+
+    Scene scene;
+    Node* node = scene.create_node("Ground");
+    auto* map = node->add_component<Tilemap>();
+    map->texture = texture;
+    map->columns = 4;
+    map->rows = 2;
+    map->resize(1, 1, 5);
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    const Vec4 before = instances[0].uv;
+
+    map->update(10.0f);
+    instances.clear();
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv.x == doctest::Approx(before.x));
+    CHECK(instances[0].uv.y == doctest::Approx(before.y));
+    CHECK(instances[0].uv.z == doctest::Approx(before.z));
+    CHECK(instances[0].uv.w == doctest::Approx(before.w));
+}
+
+TEST_CASE("the tilemap animation system advances the clock of animated maps only") {
+    Scene scene;
+
+    Node* animated_node = scene.create_node("Water");
+    auto* animated = animated_node->add_component<Tilemap>();
+    animated->animations.push_back(Tilemap::TileAnimation{1, {1, 2}, 10.0f});
+
+    Node* static_node = scene.create_node("Walls");
+    auto* static_map = static_node->add_component<Tilemap>();
+    static_map->resize(1, 1, 0);
+
+    TilemapAnimationSystem system;
+    FrameContext context;
+    context.delta_time = 0.1f;
+    system.update(context, scene);
+
+    CHECK(system.last_animated_count() == 1);
+    CHECK(animated->animation_time == doctest::Approx(0.1f));
+    CHECK(static_map->animation_time == 0.0f);
+    CHECK(animated->animated_tile(1) == 2);
+}
+
+TEST_CASE("tile animations round-trip through the grid document") {
+    Tilemap original;
+    original.resize(2, 2, 3);
+    original.animations.push_back(Tilemap::TileAnimation{3, {3, 5, 6}, 6.0f});
+
+    const std::string text = original.to_json();
+
+    Tilemap restored;
+    REQUIRE(restored.from_json(text));
+    REQUIRE(restored.animations.size() == 1);
+    CHECK(restored.animations[0].tile == 3);
+    REQUIRE(restored.animations[0].frames.size() == 3);
+    CHECK(restored.animations[0].frames[0] == 3);
+    CHECK(restored.animations[0].frames[1] == 5);
+    CHECK(restored.animations[0].frames[2] == 6);
+    CHECK(restored.animations[0].frames_per_second == doctest::Approx(6.0f));
+    CHECK(restored.animation_time == 0.0f);
+}
+
+TEST_CASE("a grid with no animations keeps the document shape it had") {
+    Tilemap map;
+    map.resize(1, 1, 0);
+    CHECK(map.to_json().find("animations") == std::string::npos);
+}
+
+TEST_CASE("a malformed animation list is rejected and leaves the map unchanged") {
+    Tilemap map;
+    map.resize(1, 1, 4);
+    map.animations.push_back(Tilemap::TileAnimation{4, {4, 5}, 8.0f});
+
+    CHECK_FALSE(map.from_json(R"({"width":1,"height":1,"cells":[4],"animations":"nope"})"));
+    CHECK_FALSE(map.from_json(R"({"width":1,"height":1,"cells":[4],"animations":[42]})"));
+    CHECK_FALSE(map.from_json(R"({"width":1,"height":1,"cells":[4],"animations":[{"tile":"x"}]})"));
+    CHECK_FALSE(map.from_json(R"({"width":1,"height":1,"cells":[4],"animations":[{"tile":4,"frames":"x"}]})"));
+
+    CHECK(map.at(0, 0) == 4);
+    REQUIRE(map.animations.size() == 1);
+    CHECK(map.animations[0].tile == 4);
 }

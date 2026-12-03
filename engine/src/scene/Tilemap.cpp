@@ -4,6 +4,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
+
 namespace fe {
 
 i32 Tilemap::at(u32 x, u32 y) const noexcept {
@@ -76,6 +78,37 @@ Vec4 Tilemap::tile_uv(i32 tile) const noexcept {
     return Vec4{u0, v0, u0 + cell_w, v0 + cell_h};
 }
 
+void Tilemap::update(f32 delta_time) noexcept {
+    if (delta_time > 0.0f) {
+        animation_time += delta_time;
+    }
+}
+
+i32 Tilemap::animated_tile(i32 tile) const noexcept {
+    if (tile == kEmpty) {
+        return tile;
+    }
+    for (const TileAnimation& animation : animations) {
+        if (animation.tile != tile) {
+            continue;
+        }
+        if (animation.frames.empty() || animation.frames_per_second <= 0.0f) {
+            return tile;
+        }
+        // Floor the elapsed frame count so a frame is held for its whole
+        // period; the modulo is what makes the sequence wrap. A clock that
+        // somehow became non-finite holds the first frame rather than
+        // converting an out-of-range float to an index.
+        const f32 elapsed_frames = std::floor(animation_time * animation.frames_per_second);
+        if (!std::isfinite(elapsed_frames) || elapsed_frames < 0.0f) {
+            return animation.frames.front();
+        }
+        const usize index = static_cast<usize>(elapsed_frames) % animation.frames.size();
+        return animation.frames[index];
+    }
+    return tile;
+}
+
 std::string Tilemap::to_json() const {
     nlohmann::json document;
     document["width"] = width;
@@ -85,6 +118,16 @@ std::string Tilemap::to_json() const {
     // property, so the grid and its solidity serialize together and cannot
     // disagree after a load.
     document["solid_tiles"] = solid_tiles;
+    // Omitted when empty, so a map written before animation existed keeps the
+    // document shape it had.
+    if (!animations.empty()) {
+        nlohmann::json list = nlohmann::json::array();
+        for (const TileAnimation& animation : animations) {
+            list.push_back(
+                {{"tile", animation.tile}, {"frames", animation.frames}, {"fps", animation.frames_per_second}});
+        }
+        document["animations"] = std::move(list);
+    }
     return document.dump();
 }
 
@@ -98,6 +141,7 @@ bool Tilemap::from_json(std::string_view text) {
     u32 new_height = 0;
     std::vector<i32> new_cells;
     std::vector<i32> new_solid;
+    std::vector<TileAnimation> new_animations;
     try {
         const nlohmann::json document = nlohmann::json::parse(text);
         if (!document.is_object()) {
@@ -113,6 +157,29 @@ bool Tilemap::from_json(std::string_view text) {
         if (document.contains("solid_tiles") && document.at("solid_tiles").is_array()) {
             new_solid = document.at("solid_tiles").get<std::vector<i32>>();
         }
+        // Absent in a document written before animation existed. A present but
+        // malformed list is rejected rather than silently ignored, so a typo in
+        // a hand-edited scene is reported instead of shipping a static map.
+        if (document.contains("animations")) {
+            if (!document.at("animations").is_array()) {
+                return false;
+            }
+            for (const nlohmann::json& entry : document.at("animations")) {
+                if (!entry.is_object()) {
+                    return false;
+                }
+                TileAnimation animation;
+                animation.tile = entry.value("tile", kEmpty);
+                animation.frames_per_second = entry.value("fps", 0.0f);
+                if (entry.contains("frames")) {
+                    if (!entry.at("frames").is_array()) {
+                        return false;
+                    }
+                    animation.frames = entry.at("frames").get<std::vector<i32>>();
+                }
+                new_animations.push_back(std::move(animation));
+            }
+        }
     } catch (const nlohmann::json::exception&) {
         return false;
     }
@@ -127,6 +194,10 @@ bool Tilemap::from_json(std::string_view text) {
     height = new_height;
     cells = std::move(new_cells);
     solid_tiles = std::move(new_solid);
+    animations = std::move(new_animations);
+    // A loaded map starts its animation from the first frame; the clock is
+    // playback state, not authored data.
+    animation_time = 0.0f;
     return true;
 }
 

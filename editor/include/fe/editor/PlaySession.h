@@ -83,11 +83,11 @@ public:
     // will drive the play scene to `tick()`.
     //
     // On the first `start()` this registers the default systems
-    // (`SpriteAnimationSystem` and `Physics2DSystem`) on the schedule, so
-    // play-in-editor runs real gameplay rather than only rendering. A caller
-    // that wants a custom set may clear `schedule()` and add its own; later
-    // `start()` calls leave whatever is registered in place, so editor-added
-    // systems survive a play/stop cycle.
+    // (`SpriteAnimationSystem`, `TilemapAnimationSystem`, and `Physics2DSystem`)
+    // on the schedule, so play-in-editor runs real gameplay rather than only
+    // rendering. A caller that wants a custom set may clear `schedule()` and add
+    // its own; later `start()` calls leave whatever is registered in place, so
+    // editor-added systems survive a play/stop cycle.
     [[nodiscard]] Error start(const Scene& authored_scene);
 
     // Advances the play simulation by one fixed step, without an engine or a

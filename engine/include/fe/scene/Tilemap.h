@@ -50,6 +50,21 @@ public:
     // A cell with no tile. Signed, so "empty" is distinct from tile index 0.
     static constexpr i32 kEmpty = -1;
 
+    // One animated tile: every cell holding `tile` is drawn as the sequence
+    // `frames`, cycling at `frames_per_second`. The authored cell value never
+    // changes, so playback leaves the map editable.
+    struct TileAnimation {
+        // The authored cell value this animation replaces.
+        i32 tile = kEmpty;
+
+        // Tile indices to draw, in order. An empty list disables the animation.
+        std::vector<i32> frames;
+
+        // Playback rate. A non-positive rate disables the animation, so the
+        // tile draws as itself.
+        f32 frames_per_second = 0.0f;
+    };
+
     [[nodiscard]] const char* type_name() const noexcept override { return kTypeName; }
 
     // The tileset texture. Holding the shared_ptr is what keeps it loaded (see
@@ -94,6 +109,16 @@ public:
     // could drift from the visual one (ADR-0062).
     std::vector<i32> solid_tiles;
 
+    // Animated tiles, keyed by the authored cell value. A tile with no entry is
+    // drawn as itself; when two entries name the same tile, the first wins.
+    std::vector<TileAnimation> animations;
+
+    // Seconds of playback elapsed, advanced by update(). Kept on the component
+    // rather than in the extraction path so extraction stays a pure read and a
+    // paused game freezes the animation. Not serialized: a loaded map starts at
+    // the first frame.
+    f32 animation_time = 0.0f;
+
     [[nodiscard]] bool has_texture() const noexcept { return texture != nullptr; }
 
     // Total cells the grid describes.
@@ -130,6 +155,16 @@ public:
     // so a misconfigured map draws the whole tileset rather than a degenerate
     // cell.
     [[nodiscard]] Vec4 tile_uv(i32 tile) const noexcept;
+
+    // Advances the playback clock by `delta_time` seconds. A non-positive step
+    // is ignored, so a paused or rewound frame cannot move the animation
+    // backwards.
+    void update(f32 delta_time) noexcept;
+
+    // The tile index to draw for an authored cell value at the current clock.
+    // A tile with no animation, an empty frame list, or a non-positive rate is
+    // returned unchanged.
+    [[nodiscard]] i32 animated_tile(i32 tile) const noexcept;
 
     // The grid as compact JSON: {"width":W,"height":H,"cells":[...]}. Read by the
     // "grid" reflection property.
