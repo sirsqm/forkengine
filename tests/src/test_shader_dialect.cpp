@@ -14,10 +14,16 @@
 #include "fe/rhi/Device.h"
 #include "fe/rhi/ShaderDialect.h"
 
+#include <array>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using namespace fe;
 using namespace fe::rhi;
@@ -52,6 +58,63 @@ void main() {
     return count;
 }
 
+[[nodiscard]] std::string read_text_file(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// One `R"glsl( ... )glsl"` literal in a shipped source file: the identifier it is
+// bound to, the stage its name implies, and the GLSL text.
+struct ShaderLiteral {
+    std::string name;
+    ShaderStage stage;
+    std::string source;
+};
+
+// A deliberately small scanner, not a parser: the engine's shader sources are
+// plain `constexpr const char* kXShaderSource = R"glsl(...)glsl";` definitions,
+// and reading them from the shipped file is what makes the check prove the real
+// sources rather than a copy.
+[[nodiscard]] std::vector<ShaderLiteral> shader_literals(std::string_view text) {
+    std::vector<ShaderLiteral> out;
+    std::size_t pos = 0;
+    while (true) {
+        const std::size_t at = text.find("R\"glsl(", pos);
+        if (at == std::string_view::npos) {
+            break;
+        }
+        const std::size_t body = at + 7; // strlen("R\"glsl(")
+        const std::size_t end = text.find(")glsl\"", body);
+        if (end == std::string_view::npos) {
+            break;
+        }
+        // The name is the identifier before the `=`, skipping the whitespace
+        // between them so the scan does not stop at the space.
+        std::string name = "shader";
+        const std::size_t eq = text.rfind('=', at);
+        if (eq != std::string_view::npos) {
+            std::size_t name_end = eq;
+            while (name_end > 0 && std::isspace(static_cast<unsigned char>(text[name_end - 1]))) {
+                --name_end;
+            }
+            std::size_t begin = name_end;
+            while (begin > 0 && (std::isalnum(static_cast<unsigned char>(text[begin - 1])) || text[begin - 1] == '_')) {
+                --begin;
+            }
+            if (begin < name_end) {
+                name = std::string(text.substr(begin, name_end - begin));
+            }
+        }
+        out.push_back(ShaderLiteral{
+            name, name.find("Fragment") != std::string::npos ? ShaderStage::Fragment : ShaderStage::Vertex,
+            std::string(text.substr(body, end - body))});
+        pos = end + 6;
+    }
+    return out;
+}
+
 } // namespace
 
 TEST_CASE("desktop translation is the identity, byte for byte") {
@@ -64,6 +127,54 @@ TEST_CASE("desktop translation is the identity, byte for byte") {
     // never rewrites, so a caller cannot tell the seam is there.
     const std::string es = translate_shader_source(ShaderDialect::Es, ShaderStage::Fragment, kDesktopFragment);
     CHECK(translate_shader_source(ShaderDialect::DesktopCore, ShaderStage::Fragment, es) == es);
+}
+
+TEST_CASE("every shipped shader source survives the seam") {
+    // The identity test above uses two hand-written snippets. The seam's real
+    // input is the engine's own shader literals, so walk the shipped sources and
+    // hold each one to the same contract: authored in the desktop dialect, the
+    // desktop translation byte-for-byte the identity, and the ES translation
+    // with its version on line one and exactly one default precision in the
+    // fragment stage. The GLES3 compile check reads the same files, but it skips
+    // where EGL is absent; this half needs no context and always runs.
+    const std::filesystem::path root(FE_SOURCE_DIR);
+    const std::array<std::filesystem::path, 4> files = {
+        root / "engine" / "src" / "renderer2d" / "Renderer2D.cpp",
+        root / "engine" / "src" / "renderer3d" / "Renderer3D.cpp",
+        root / "engine" / "src" / "renderer3d" / "PostProcess.cpp",
+        root / "engine" / "src" / "debugdraw" / "DebugDraw.cpp",
+    };
+
+    std::size_t seen = 0;
+    for (const std::filesystem::path& file : files) {
+        const std::string text = read_text_file(file);
+        INFO(file.string());
+        REQUIRE_MESSAGE(!text.empty(), "unreadable shader source");
+        const std::vector<ShaderLiteral> literals = shader_literals(text);
+        REQUIRE_MESSAGE(!literals.empty(), "no shader literals found");
+
+        for (const ShaderLiteral& literal : literals) {
+            INFO(literal.name);
+            CHECK(literal.source.find("#version 330 core") != std::string::npos);
+
+            CHECK(translate_shader_source(ShaderDialect::DesktopCore, literal.stage, literal.source) == literal.source);
+
+            const std::string es = translate_shader_source(ShaderDialect::Es, literal.stage, literal.source);
+            CHECK(es.starts_with("#version 300 es\n"));
+            CHECK(es.find("#version 330 core") == std::string::npos);
+            CHECK(count_occurrences(es, "#version") == 1);
+            if (literal.stage == ShaderStage::Fragment) {
+                CHECK(count_occurrences(es, "precision highp float;") == 1);
+                CHECK(count_occurrences(es, "precision highp int;") == 1);
+            } else {
+                // GLSL ES gives the vertex stage its default float precision.
+                CHECK(es.find("precision") == std::string::npos);
+            }
+            ++seen;
+        }
+    }
+    // 2 in Renderer2D, 10 in Renderer3D, 2 in PostProcess, 2 in DebugDraw.
+    CHECK(seen == 16);
 }
 
 TEST_CASE("ES vertex source rewrites the version and adds no precision") {
