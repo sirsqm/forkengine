@@ -328,6 +328,31 @@ void main() {
     CHECK(out.find("precision highp float;") == std::string::npos);
 }
 
+TEST_CASE("a precision is injected after the version directive, not before it") {
+    // GLSL ES permits comments above `#version`, so a source can carry one. The
+    // injected precision must still follow the version directive: a precision
+    // before `#version` is a syntax error, and a version not on the first line
+    // is rejected outright. Inserting after the first newline rather than after
+    // the version line put the precision above the directive.
+    constexpr std::string_view source = R"glsl(// A header comment above the version.
+#version 330 core
+
+out vec4 frag_color;
+
+void main() {
+    frag_color = vec4(1.0);
+}
+)glsl";
+    const std::string out = translate_shader_source(ShaderDialect::Es, ShaderStage::Fragment, source);
+    const std::size_t version = out.find("#version 300 es");
+    const std::size_t precision = out.find("precision highp float;");
+    REQUIRE(version != std::string::npos);
+    REQUIRE(precision != std::string::npos);
+    CHECK(version < precision);
+    CHECK(count_occurrences(out, "#version") == 1);
+    CHECK(count_occurrences(out, "precision highp float;") == 1);
+}
+
 // ---------------------------------------------------------------------------
 // Wiring the seam into the device (docs/SHIPPING_QUEUE.md,
 // `shader-dialect-wiring`).

@@ -132,6 +132,27 @@ constexpr std::string_view kEsVersion = "#version 300 es";
     return found;
 }
 
+// The index of the newline that ends the first version directive line, or npos
+// when the text carries no directive (or it is the last line, unterminated).
+[[nodiscard]] std::size_t version_line_end(std::string_view text) noexcept {
+    std::size_t line_start = 0;
+    while (line_start <= text.size()) {
+        std::size_t line_end = text.find('\n', line_start);
+        const bool last = line_end == std::string_view::npos;
+        if (last) {
+            line_end = text.size();
+        }
+        if (is_version_directive(text.substr(line_start, line_end - line_start))) {
+            return last ? std::string_view::npos : line_end;
+        }
+        if (last) {
+            break;
+        }
+        line_start = line_end + 1;
+    }
+    return std::string_view::npos;
+}
+
 [[nodiscard]] std::string translate_to_es(ShaderStage stage, std::string_view source) {
     // GLSL ES (as ANGLE enforces it for WebGL2) requires the `#version`
     // directive on the *first* line: unlike desktop GLSL it does not accept a
@@ -160,11 +181,12 @@ constexpr std::string_view kEsVersion = "#version 300 es";
 
     if (stage == ShaderStage::Fragment && !declares_precision(source)) {
         // The default precision must follow the version directive and precede
-        // any other declaration. Insert it right after the first newline; a
+        // any other declaration. A source may carry a comment above its version
+        // line, so find that line rather than assuming it is the first one; a
         // single-line source (no newline) gets one appended first so the
         // directives stay on their own lines.
-        std::size_t newline = out.find('\n');
-        if (newline == std::string::npos) {
+        std::size_t newline = version_line_end(out);
+        if (newline == std::string_view::npos) {
             out.push_back('\n');
             newline = out.size() - 1;
         }
