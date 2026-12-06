@@ -149,6 +149,52 @@ TEST_CASE("a fill extracts one untextured quad") {
     CHECK(instance.color == element->fill);
 }
 
+TEST_CASE("a rotated element's quad corners turn about its centre") {
+    Scene scene;
+    Node* canvas_node = add_canvas(scene);
+    Node* element_node = add_element(canvas_node, "Badge", ui::UiSize::fixed(100.0f), ui::UiSize::fixed(50.0f),
+                                     ui::UiAnchor::TopLeft, Vec2{10.0f, 20.0f});
+    auto* element = element_node->get_component<ui::UiElement>();
+    element->fill = Vec4{1.0f, 1.0f, 1.0f, 1.0f};
+    element->rotation = 3.14159265358979f * 0.5f; // a quarter turn
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_ui(scene, 1280, 720, instances);
+    REQUIRE(instances.size() == 1);
+    const render::SpriteInstance& instance = instances.front();
+
+    // Rotation is about the element's centre, so the centre does not move.
+    CHECK(instance.world.m[12] == doctest::Approx(60.0f));
+    CHECK(instance.world.m[13] == doctest::Approx(45.0f));
+
+    // The quad's corners are its half-size in the instance's local space. In the
+    // +Y-down UI space a positive quarter turn carries the top-right corner
+    // (50, 25) to (-25, 50): half the width below the centre.
+    const Vec3 top_right = transform_point(instance.world, Vec3{instance.size.x * 0.5f, instance.size.y * 0.5f, 0.0f});
+    CHECK(top_right.x == doctest::Approx(60.0f - 25.0f));
+    CHECK(top_right.y == doctest::Approx(45.0f + 50.0f));
+    const Vec3 bottom_left =
+        transform_point(instance.world, Vec3{-instance.size.x * 0.5f, -instance.size.y * 0.5f, 0.0f});
+    CHECK(bottom_left.x == doctest::Approx(60.0f + 25.0f));
+    CHECK(bottom_left.y == doctest::Approx(45.0f - 50.0f));
+}
+
+TEST_CASE("a zero rotation leaves the extracted matrix unchanged") {
+    Scene scene;
+    Node* canvas_node = add_canvas(scene);
+    Node* element_node = add_element(canvas_node, "Panel", ui::UiSize::fixed(100.0f), ui::UiSize::fixed(50.0f),
+                                     ui::UiAnchor::TopLeft, Vec2{10.0f, 20.0f});
+    auto* element = element_node->get_component<ui::UiElement>();
+    element->fill = Vec4{1.0f, 1.0f, 1.0f, 1.0f};
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_ui(scene, 1280, 720, instances);
+    REQUIRE(instances.size() == 1);
+    // The default is a pure translation: byte-for-byte the matrix an element had
+    // before `rotation` existed, so no existing UI moves.
+    CHECK(instances.front().world == Mat4::translation(Vec3{60.0f, 45.0f, 0.0f}));
+}
+
 TEST_CASE("a fill with zero alpha extracts nothing") {
     Scene scene;
     Node* canvas_node = add_canvas(scene);

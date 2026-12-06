@@ -69,6 +69,14 @@ public:
     // `offset = {-24, 16}` pins a lives count 24px from the right edge.
     Vec2 offset{};
 
+    // Rotation of the element's own quads, in radians, about the element's
+    // centre. Zero (the default) leaves the matrix exactly as an axis-aligned
+    // element's, so existing UI is unaffected. Placement is still resolved by
+    // `anchor`/`offset` and the canvas scale: the rotation is applied after
+    // layout, to the extracted quad, so a rotated badge stays anchored where it
+    // was authored. Text glyphs rotate with the box about the same centre.
+    f32 rotation = 0.0f;
+
     // --- Flow (used when this element is a container) ----------------------
     // How this element arranges *its* children. `None` (the default) leaves them
     // to their own anchors, which is what a HUD wants.

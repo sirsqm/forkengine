@@ -159,6 +159,8 @@ void register_ui_element(Registry& registry) {
     // --- Placement ---
     desc.properties.push_back(make_enum_property<UiElement, UiAnchor>("anchor", &UiElement::anchor, 0, 9));
     desc.properties.push_back(make_vector_group<UiElement, Vec2>("offset", &UiElement::offset, "Vec2", {"x", "y"}));
+    desc.properties.push_back(
+        make_scalar<UiElement, f32>("rotation", &UiElement::rotation, ValueKind::Float, &defaults));
 
     // --- Flow ---
     desc.properties.push_back(make_enum_property<UiElement, UiDirection>("direction", &UiElement::direction, 0, 3));

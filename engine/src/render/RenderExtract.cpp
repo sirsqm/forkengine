@@ -766,16 +766,26 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
 
     // The box's centre and size, in viewport pixels, as the world walks express
     // them. The UI pass draws with a top-left-origin, +Y-down projection, so a
-    // world matrix here is a plain pixel translation and the instance's `size` is
-    // the box extent -- no rotation or scale, because a UI element is always
-    // axis-aligned.
+    // world matrix here is a pixel translation and the instance's `size` is the
+    // box extent. A non-zero `rotation` turns the box (and its text) about that
+    // centre; the zero default returns the plain translation so an unrotated
+    // element's matrix is exactly what it was before rotation existed.
     const Vec2 center = box.center();
+    const f32 rotation = element.rotation;
+    const auto ui_world = [&](const Vec2& at) -> Mat4 {
+        const Mat4 translation = Mat4::translation(Vec3{at.x, at.y, 0.0f});
+        if (rotation == 0.0f) {
+            return translation;
+        }
+        return Mat4::translation(Vec3{center.x, center.y, 0.0f}) * Mat4::rotation_z(rotation) *
+               Mat4::translation(Vec3{at.x - center.x, at.y - center.y, 0.0f});
+    };
 
     if (element.fill.w > 0.0f && !box.empty()) {
         SpriteInstance instance;
         instance.texture = nullptr; // Resolved by the renderer to the 1x1 white texture.
         instance.ui = &element;
-        instance.world = Mat4::translation(Vec3{center.x, center.y, 0.0f});
+        instance.world = ui_world(center);
         instance.size = box.size;
         instance.uv = Vec4{0.0f, 0.0f, 1.0f, 1.0f};
         instance.color = element.fill;
@@ -791,7 +801,7 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
             SpriteInstance instance;
             instance.texture = &texture->texture();
             instance.ui = &element;
-            instance.world = Mat4::translation(Vec3{center.x, center.y, 0.0f});
+            instance.world = ui_world(center);
             instance.size = box.size;
             instance.uv = element.texture_uv;
             instance.color = element.texture_color;
@@ -861,7 +871,7 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
             SpriteInstance instance;
             instance.texture = &atlas->texture();
             instance.ui = &element;
-            instance.world = Mat4::translation(Vec3{local_x, local_y, 0.0f});
+            instance.world = ui_world(Vec2{local_x, local_y});
             instance.size = Vec2{glyph->size.x * size, glyph->size.y * size};
             instance.uv = glyph->uv;
             instance.color = color;
