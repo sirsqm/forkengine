@@ -513,6 +513,32 @@ void GlfwWindow::set_vsync(bool enabled) {
     glfwSwapInterval(enabled ? 1 : 0);
 }
 
+Result<void> GlfwWindow::set_cursor_mode(CursorMode mode) {
+    auto* handle = static_cast<GLFWwindow*>(native_handle());
+    if (handle == nullptr) {
+        return Error("cannot set a cursor mode on a window with no handle");
+    }
+    int glfw_mode = GLFW_CURSOR_NORMAL;
+    switch (mode) {
+    case CursorMode::Normal:
+        glfw_mode = GLFW_CURSOR_NORMAL;
+        break;
+    case CursorMode::Hidden:
+        glfw_mode = GLFW_CURSOR_HIDDEN;
+        break;
+    case CursorMode::Locked:
+        glfw_mode = GLFW_CURSOR_DISABLED;
+        break;
+    }
+    glfwSetInputMode(handle, GLFW_CURSOR, glfw_mode);
+    cursor_mode_ = mode;
+    return {};
+}
+
+CursorMode GlfwWindow::cursor_mode() const noexcept {
+    return cursor_mode_;
+}
+
 void GlfwWindow::set_icon(const WindowIcon& icon) {
     if (icon.empty()) {
         return;

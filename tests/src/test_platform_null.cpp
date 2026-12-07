@@ -240,6 +240,44 @@ TEST_CASE("the null window's event and present calls are harmless no-ops") {
     CHECK_FALSE(window.input().is_mouse_down(MouseButton::Left));
 }
 
+TEST_CASE("the null window records the cursor mode it is asked for") {
+    WindowDesc desc;
+    desc.backend = WindowBackend::Null;
+
+    auto created = Window::create(desc);
+    REQUIRE(created.ok());
+    Window& window = *created.value();
+
+    // Normal until asked otherwise.
+    CHECK(window.cursor_mode() == CursorMode::Normal);
+
+    REQUIRE(window.set_cursor_mode(CursorMode::Hidden).ok());
+    CHECK(window.cursor_mode() == CursorMode::Hidden);
+
+    REQUIRE(window.set_cursor_mode(CursorMode::Locked).ok());
+    CHECK(window.cursor_mode() == CursorMode::Locked);
+
+    // Returning to Normal is accepted too, so a menu can release the pointer.
+    REQUIRE(window.set_cursor_mode(CursorMode::Normal).ok());
+    CHECK(window.cursor_mode() == CursorMode::Normal);
+}
+
+TEST_CASE("a backend that cannot move the pointer reports the refusal") {
+    // The base implementation is what a backend with no OS pointer inherits: it
+    // must say no rather than pretend the mode took, and must not change what it
+    // reports back.
+    struct PointerlessWindow final : Window {
+        PointerlessWindow() : Window("pointerless") {}
+    };
+
+    PointerlessWindow window;
+    CHECK(window.cursor_mode() == CursorMode::Normal);
+
+    const Result<void> refused = window.set_cursor_mode(CursorMode::Locked);
+    CHECK_FALSE(refused.ok());
+    CHECK(window.cursor_mode() == CursorMode::Normal);
+}
+
 TEST_CASE("a headless engine comes up without a graphics device") {
     Engine engine;
     REQUIRE(engine.initialize(null_config()).ok());

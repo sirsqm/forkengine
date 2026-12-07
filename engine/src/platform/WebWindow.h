@@ -64,6 +64,12 @@ public:
     // a frame is presented. Accept and ignore so callers do not branch.
     void set_vsync(bool enabled) override;
 
+    // Normal and Hidden set the canvas CSS cursor; Locked requests pointer lock
+    // and reports the browser's refusal as an Error instead of silently leaving
+    // the pointer visible.
+    [[nodiscard]] Result<void> set_cursor_mode(CursorMode mode) override;
+    [[nodiscard]] CursorMode cursor_mode() const noexcept override;
+
     // Resolves a WebGL2 entry point as Emscripten exposes it. This is what the
     // graphics backend loads its function pointers with on the web target.
     [[nodiscard]] void* get_proc_address(const char* name) const override;
@@ -108,6 +114,7 @@ private:
     u32 width_ = 0;
     u32 height_ = 0;
     bool close_requested_ = false;
+    CursorMode cursor_mode_ = CursorMode::Normal;
 
     // The drawing buffer's size in device pixels, recorded by sync_canvas_size().
     //

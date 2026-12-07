@@ -1638,6 +1638,90 @@ transform is never modified, and a test asserts a fresh shake moves the view, th
 same trauma produces the same offset twice, and an exhausted shake reproduces
 the unshaken matrix exactly.
 
+### `window-fullscreen-mode`
+
+The window contract has no fullscreen control, so a game cannot offer a
+borderless fullscreen toggle and a phone build cannot ask the browser to fill the
+screen; the caller would have to reach past the platform seam.
+
+**Done when** the platform contract exposes a fullscreen request (enter and
+leave) on the window, the null backend records the accepted state so a test can
+read it back, the GLFW backend maps it onto the monitor's video mode, the web
+backend maps it onto the browser's fullscreen API, and a test proves the state
+round-trips through the null backend and that a backend which cannot honour the
+request reports an error instead of silently ignoring it.
+
+### `audio-master-volume`
+
+Every voice mixes at its own gain, so a game's pause menu cannot duck the whole
+mix; lowering the volume means walking every playing source and remembering the
+old gain to restore it.
+
+**Done when** the mixer carries a master gain that scales every mixed sample, the
+default of one leaves existing output byte-identical, a master gain of zero
+produces silence while the voices keep advancing, and a test asserts a mixed
+level scales by the master gain and returns to its previous value when the gain
+is restored.
+
+### `camera2d-zoom-clamp`
+
+A `Camera2D` zoom is unbounded, so a pinch or a script can drive it to zero or
+negative and invert or collapse the view; a game that wants limits has to guard
+every assignment.
+
+**Done when** `Camera2D` carries an optional minimum and maximum zoom, a request
+outside the range is clamped to the nearest bound, an unset range leaves the
+authored zoom untouched, and a test asserts the clamped zoom appears in the
+view-projection matrix and that the default configuration accepts the same zoom
+as before.
+
+### `ui-element-opacity`
+
+Every UI quad draws at full alpha, so fading a panel or a whole menu means
+editing the colour of each element; there is no per-element opacity that composes
+with the authored tint.
+
+**Done when** `UiElement` carries an opacity in the range zero to one (default
+one) multiplied into the extracted instance's colour, an opacity of one leaves
+the existing instance unchanged, and a test asserts a half-opacity element's
+extracted colour has half the authored alpha while its position and size are
+unchanged.
+
+### `sprite-animation-speed`
+
+A `SpriteAnimator` advances at the clip's authored frame rate only, so a slow
+walk and a fast run cannot share one clip and a hit-stop cannot freeze a sprite
+without stopping the whole system.
+
+**Done when** a `SpriteAnimator` carries a playback-rate multiplier (default
+one), the update advances its clock by the frame delta scaled by that rate, a
+rate of zero holds the current frame, and a test advances the same elapsed time
+at half and double rate and asserts the frame index advances half and twice as
+far respectively.
+
+### `scene-node-active-flag`
+
+Every node in the scene is updated and drawn, so hiding a subtree means
+detaching it and remembering where to put it back; a disabled enemy still ticks
+and still renders.
+
+**Done when** a node carries an active flag (default true), an inactive node and
+its descendants are skipped by the update and the render traversal, the node's
+own transform and children are preserved, and a test deactivates a parent and
+asserts its child's update does not run and its draw is absent while reactivating
+the parent restores both.
+
+### `text-label-max-width-ellipsis`
+
+A text label lays out every glyph it is given, so a long name overflows its
+panel; there is no way to fit a label to a width and show that it was truncated.
+
+**Done when** a text label carries an optional maximum width in layout units, the
+layout stops adding glyphs before the width is exceeded and appends a single
+ellipsis glyph when it truncated, a label that fits is laid out unchanged, and a
+test asserts the measured width stays within the limit and the final glyph is
+the ellipsis only for the truncated case.
+
 ---
 ## Backlog — not yet ordered
 

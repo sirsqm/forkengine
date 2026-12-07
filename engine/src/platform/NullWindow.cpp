@@ -50,6 +50,15 @@ void NullWindow::set_vsync(bool enabled) {
     (void)enabled;
 }
 
+Result<void> NullWindow::set_cursor_mode(CursorMode mode) {
+    cursor_mode_ = mode;
+    return {};
+}
+
+CursorMode NullWindow::cursor_mode() const noexcept {
+    return cursor_mode_;
+}
+
 void* NullWindow::get_proc_address(const char* name) const {
     (void)name;
     return nullptr;

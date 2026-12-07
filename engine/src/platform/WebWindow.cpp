@@ -496,6 +496,41 @@ void WebWindow::set_vsync(bool enabled) {
     (void)enabled;
 }
 
+Result<void> WebWindow::set_cursor_mode(CursorMode mode) {
+    switch (mode) {
+    case CursorMode::Normal:
+    case CursorMode::Hidden: {
+        if (cursor_mode_ == CursorMode::Locked) {
+            emscripten_exit_pointerlock();
+        }
+        const int hidden = mode == CursorMode::Hidden ? 1 : 0;
+        MAIN_THREAD_EM_ASM(
+            {
+                var canvas = document.querySelector(UTF8ToString($0));
+                if (canvas) {
+                    canvas.style.cursor = $1 ? 'none' : 'default';
+                }
+            },
+            canvas_selector_.c_str(), hidden);
+        cursor_mode_ = mode;
+        return {};
+    }
+    case CursorMode::Locked: {
+        const EMSCRIPTEN_RESULT result = emscripten_request_pointerlock(canvas_selector_.c_str(), true);
+        if (result != EMSCRIPTEN_RESULT_SUCCESS && result != EMSCRIPTEN_RESULT_DEFERRED) {
+            return Error("the browser refused pointer lock for this canvas");
+        }
+        cursor_mode_ = mode;
+        return {};
+    }
+    }
+    return Error("unknown cursor mode");
+}
+
+CursorMode WebWindow::cursor_mode() const noexcept {
+    return cursor_mode_;
+}
+
 void* WebWindow::get_proc_address(const char* name) const {
     // WebGL2's entry points come from the browser. Emscripten exposes them by
     // name through the WebGL2 binding, which is the web equivalent of the

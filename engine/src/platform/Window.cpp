@@ -77,6 +77,15 @@ void Window::set_vsync(bool enabled) {
     (void)enabled;
 }
 
+Result<void> Window::set_cursor_mode(CursorMode mode) {
+    (void)mode;
+    return Error("cursor modes are not supported by this window backend");
+}
+
+CursorMode Window::cursor_mode() const noexcept {
+    return CursorMode::Normal;
+}
+
 void Window::set_icon(const WindowIcon& icon) {
     (void)icon;
 }

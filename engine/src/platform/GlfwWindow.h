@@ -45,6 +45,10 @@ public:
     void set_vsync(bool enabled) override;
     void set_icon(const WindowIcon& icon) override;
 
+    // Maps the three modes onto GLFW's cursor input mode.
+    [[nodiscard]] Result<void> set_cursor_mode(CursorMode mode) override;
+    [[nodiscard]] CursorMode cursor_mode() const noexcept override;
+
     // Resolves an OpenGL entry point through GLFW's loader, which asks the
     // current context's driver. This is what the graphics backend loads its
     // function pointers with.
@@ -57,6 +61,10 @@ private:
     // from poll_events(). GLFW exposes a pad as a polled snapshot, not an event
     // stream, so there is nothing to install a callback for.
     void poll_gamepads();
+
+    // The mode last accepted by set_cursor_mode(), reported back by
+    // cursor_mode() so a caller can read the state without asking GLFW.
+    CursorMode cursor_mode_ = CursorMode::Normal;
 };
 
 } // namespace fe

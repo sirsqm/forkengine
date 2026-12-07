@@ -32,6 +32,18 @@ enum class WindowBackend : u8 {
     Web,
 };
 
+// How the OS pointer behaves over the window.
+//
+// Normal shows the pointer and lets it leave the window; Hidden hides it while
+// leaving it free to move (for a cinematic); Locked hides it and captures motion
+// for mouse-look, so the pointer cannot leave the canvas. See
+// docs/adr/0120-gamepad-input-seam.md for the input seam this completes.
+enum class CursorMode : u8 {
+    Normal = 0,
+    Hidden,
+    Locked,
+};
+
 // Parameters for creating a window. Sensible defaults let a caller create a
 // usable window with `WindowDesc{}`.
 struct WindowDesc {
@@ -124,6 +136,16 @@ public:
 
     virtual void set_title(const std::string& title);
     virtual void set_vsync(bool enabled);
+
+    // Requests a cursor mode. Returns an Error when the backend cannot honour
+    // it — a browser refusing pointer lock, for instance — so a caller can fall
+    // back instead of silently keeping the wrong mode. The default rejects:
+    // a backend with no OS pointer does not pretend to have one.
+    [[nodiscard]] virtual Result<void> set_cursor_mode(CursorMode mode);
+
+    // The mode last accepted by set_cursor_mode(). Normal until one is set; a
+    // backend that cannot change the pointer keeps reporting Normal.
+    [[nodiscard]] virtual CursorMode cursor_mode() const noexcept;
 
     // Sets the window's icon. The default does nothing: a backend with no OS has
     // no icon to set. Called by Window::create() with the descriptor's icon, so

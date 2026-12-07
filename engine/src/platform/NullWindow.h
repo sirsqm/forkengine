@@ -43,6 +43,10 @@ public:
     void set_title(const std::string& title) override;
     void set_vsync(bool enabled) override;
 
+    // Records the mode so a test can read it back; there is no pointer to move.
+    [[nodiscard]] Result<void> set_cursor_mode(CursorMode mode) override;
+    [[nodiscard]] CursorMode cursor_mode() const noexcept override;
+
     // No context, so there is no entry point to resolve.
     [[nodiscard]] void* get_proc_address(const char* name) const override;
 
@@ -55,6 +59,7 @@ private:
     u32 width_ = 0;
     u32 height_ = 0;
     bool close_requested_ = false;
+    CursorMode cursor_mode_ = CursorMode::Normal;
 };
 
 } // namespace fe
