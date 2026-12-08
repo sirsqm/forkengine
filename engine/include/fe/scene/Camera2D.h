@@ -56,6 +56,36 @@ public:
     // wants the sub-pixel position.
     bool snap_to_pixel = false;
 
+    // --- Screen shake ------------------------------------------------------
+    // A kick the camera can take without moving its node: an impact adds
+    // trauma, the trauma bleeds off over time, and view_projection() offsets the
+    // view by an amount that shrinks with what is left. Because only the view is
+    // offset, the node's transform - and anything parented to it - is untouched,
+    // so a shake does not leak into other systems or fight Camera2DFollow.
+
+    // The view offset in world units at full trauma. Zero (the default) disables
+    // the shake and leaves every existing camera's matrix exactly as it was.
+    f32 shake_magnitude = 0.0f;
+
+    // Trauma lost per second. The offset scales with the square of the trauma,
+    // so a shake starts hard and tails off. Zero (the default) never bleeds off.
+    f32 shake_decay = 0.0f;
+
+    // The remaining trauma, in [0, 1]. Set it directly, or kick the camera with
+    // add_trauma().
+    f32 shake_trauma = 0.0f;
+
+    // Adds `amount` to the remaining trauma, clamped to [0, 1].
+    void add_trauma(f32 amount) noexcept;
+
+    // Bleeds the trauma off by `shake_decay * delta_seconds`, never below zero.
+    void decay_shake(f32 delta_seconds) noexcept;
+
+    // The world-space offset the current trauma adds to the view. A pure
+    // function of the trauma, so the same trauma always yields the same offset,
+    // and exactly zero when the trauma is exhausted.
+    [[nodiscard]] Vec2 shake_offset() const noexcept;
+
     // Builds the view-projection matrix for a viewport of the given pixel size.
     // The visible world box is centred on the owning node's world position and
     // spans viewport_size / zoom world units, or, when reference_width and

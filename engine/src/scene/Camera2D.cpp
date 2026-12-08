@@ -10,6 +10,32 @@
 
 namespace fe {
 
+void Camera2D::add_trauma(f32 amount) noexcept {
+    shake_trauma = std::clamp(shake_trauma + amount, 0.0f, 1.0f);
+}
+
+void Camera2D::decay_shake(f32 delta_seconds) noexcept {
+    if (delta_seconds <= 0.0f) {
+        return;
+    }
+    shake_trauma = std::max(0.0f, shake_trauma - shake_decay * delta_seconds);
+}
+
+Vec2 Camera2D::shake_offset() const noexcept {
+    if (shake_trauma <= 0.0f) {
+        return Vec2{};
+    }
+    // The square of the trauma is the envelope: full trauma shakes hardest and
+    // the offset falls away faster than the trauma itself, so a kick starts
+    // sharp and tails off. The trauma doubles as the phase, which makes the
+    // offset deterministic - the same trauma twice gives the same offset - and
+    // the two axes run out of phase, so the view travels a curve rather than a
+    // diagonal line.
+    const f32 envelope = shake_trauma * shake_trauma;
+    return Vec2{shake_magnitude * envelope * std::sin(shake_trauma * 47.0f),
+                shake_magnitude * envelope * std::cos(shake_trauma * 59.0f)};
+}
+
 Mat4 Camera2D::view_projection(u32 viewport_width, u32 viewport_height) const noexcept {
     FE_CHECK(viewport_width > 0 && viewport_height > 0);
     FE_CHECK(zoom > 0.0f);
@@ -46,7 +72,13 @@ Mat4 Camera2D::view_projection(u32 viewport_width, u32 viewport_height) const no
         snapped.y = std::round(centre.y / pixel) * pixel;
     }
 
-    const Mat4 view = Mat4::translation(Vec3{-snapped.x, -snapped.y, 0.0f});
+    // The shake moves the view, never the node: the offset is added to the
+    // centre the view is built around, so nothing parented to the camera moves
+    // with it. It is applied after the pixel snap, because a shake is meant to
+    // be seen as motion rather than rounded away.
+    const Vec2 shake = shake_offset();
+
+    const Mat4 view = Mat4::translation(Vec3{-(snapped.x + shake.x), -(snapped.y + shake.y), 0.0f});
     const Mat4 projection = Mat4::orthographic(-half_width, half_width, -half_height, half_height, -1.0f, 1.0f);
     return projection * view;
 }

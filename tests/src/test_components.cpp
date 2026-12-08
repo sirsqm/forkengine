@@ -169,6 +169,71 @@ TEST_CASE("a snapping camera lands its view translation on whole pixels") {
     CHECK(std::abs(x_pixels - (-20.74f)) <= 0.5f + 1e-4f);
 }
 
+TEST_CASE("a shaken camera offsets the view but never its node") {
+    Scene scene;
+    Node* node = scene.create_node("Camera");
+    auto* camera = node->add_component<Camera2D>();
+    node->transform().position = Vec3{100.0f, 50.0f, 0.0f};
+
+    const Mat4 calm = camera->view_projection(800, 600);
+
+    camera->shake_magnitude = 10.0f;
+    camera->add_trauma(0.75f);
+    camera->add_trauma(0.75f);
+    REQUIRE(camera->shake_trauma == doctest::Approx(1.0f));
+
+    const Vec2 offset = camera->shake_offset();
+    CHECK(std::abs(offset.x) + std::abs(offset.y) > 0.0f);
+
+    // The view translation moves by the shake offset: at zoom 1 one world unit
+    // is 2 / viewport of clip space.
+    const Mat4 shaken = camera->view_projection(800, 600);
+    CHECK(shaken.m[12] == doctest::Approx(calm.m[12] - offset.x * 2.0f / 800.0f).epsilon(1e-4));
+    CHECK(shaken.m[13] == doctest::Approx(calm.m[13] - offset.y * 2.0f / 600.0f).epsilon(1e-4));
+
+    // The node's own transform, and so anything parented to it, is untouched.
+    CHECK(node->transform().position.x == doctest::Approx(100.0f));
+    CHECK(node->transform().position.y == doctest::Approx(50.0f));
+    const Vec3 centre = transform_point(node->world_matrix(), Vec3{});
+    CHECK(centre.x == doctest::Approx(100.0f));
+    CHECK(centre.y == doctest::Approx(50.0f));
+
+    // The offset is a function of the trauma, so asking twice gives the same one.
+    CHECK(camera->shake_offset().x == offset.x);
+    CHECK(camera->shake_offset().y == offset.y);
+}
+
+TEST_CASE("an exhausted shake reproduces the unshaken view exactly") {
+    Scene scene;
+    Node* node = scene.create_node("Camera");
+    auto* camera = node->add_component<Camera2D>();
+    node->transform().position = Vec3{3.5f, -2.0f, 0.0f};
+
+    const Mat4 calm = camera->view_projection(640, 360);
+
+    camera->shake_magnitude = 8.0f;
+    camera->shake_decay = 2.0f;
+    camera->add_trauma(0.5f);
+    const Vec2 half = camera->shake_offset();
+
+    camera->shake_trauma = 1.0f;
+    const Vec2 full = camera->shake_offset();
+    // The envelope shrinks with the remaining trauma.
+    CHECK(std::abs(half.x) + std::abs(half.y) < std::abs(full.x) + std::abs(full.y));
+
+    // 0.5 trauma at 2 trauma/s is gone after a quarter second.
+    camera->shake_trauma = 0.5f;
+    camera->decay_shake(0.25f);
+    CHECK(camera->shake_trauma == 0.0f);
+    CHECK(camera->shake_offset().x == 0.0f);
+    CHECK(camera->shake_offset().y == 0.0f);
+
+    const Mat4 exhausted = camera->view_projection(640, 360);
+    for (int i = 0; i < 16; ++i) {
+        CHECK(exhausted.m[i] == calm.m[i]);
+    }
+}
+
 TEST_CASE("zooming in narrows the visible world extent") {
     Scene scene;
     Node* node = scene.create_node("Camera");
