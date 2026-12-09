@@ -147,6 +147,20 @@ public:
     // backend that cannot change the pointer keeps reporting Normal.
     [[nodiscard]] virtual CursorMode cursor_mode() const noexcept;
 
+    // Requests that the window enter or leave fullscreen. The GLFW backend
+    // switches the window onto the primary monitor's video mode and restores the
+    // saved windowed geometry on the way back; the web backend asks the
+    // browser's Fullscreen API for the canvas. Returns an Error when the request
+    // cannot be honoured — a browser refusing fullscreen outside a user gesture,
+    // for instance — so a caller can fall back rather than silently keep the
+    // wrong mode. The default rejects: a backend with no display does not
+    // pretend to have one.
+    [[nodiscard]] virtual Result<void> set_fullscreen(bool fullscreen);
+
+    // True when the last fullscreen request was accepted. False until one is;
+    // a backend that cannot change the mode keeps reporting windowed.
+    [[nodiscard]] virtual bool fullscreen() const noexcept;
+
     // Sets the window's icon. The default does nothing: a backend with no OS has
     // no icon to set. Called by Window::create() with the descriptor's icon, so
     // a caller normally sets WindowDesc::icon rather than calling this.

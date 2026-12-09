@@ -59,6 +59,15 @@ CursorMode NullWindow::cursor_mode() const noexcept {
     return cursor_mode_;
 }
 
+Result<void> NullWindow::set_fullscreen(bool fullscreen) {
+    fullscreen_ = fullscreen;
+    return {};
+}
+
+bool NullWindow::fullscreen() const noexcept {
+    return fullscreen_;
+}
+
 void* NullWindow::get_proc_address(const char* name) const {
     (void)name;
     return nullptr;

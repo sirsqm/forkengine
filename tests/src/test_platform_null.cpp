@@ -278,6 +278,43 @@ TEST_CASE("a backend that cannot move the pointer reports the refusal") {
     CHECK(window.cursor_mode() == CursorMode::Normal);
 }
 
+TEST_CASE("the null window records the fullscreen state it is asked for") {
+    WindowDesc desc;
+    desc.backend = WindowBackend::Null;
+
+    auto created = Window::create(desc);
+    REQUIRE(created.ok());
+    Window& window = *created.value();
+
+    CHECK_FALSE(window.fullscreen());
+
+    REQUIRE(window.set_fullscreen(true).ok());
+    CHECK(window.fullscreen());
+
+    // Asking for the state it is already in is accepted, not an error.
+    REQUIRE(window.set_fullscreen(true).ok());
+    CHECK(window.fullscreen());
+
+    REQUIRE(window.set_fullscreen(false).ok());
+    CHECK_FALSE(window.fullscreen());
+}
+
+TEST_CASE("a backend that cannot go fullscreen reports the refusal") {
+    // The base implementation is what a backend with no display inherits: it
+    // must say no rather than pretend the mode took, and must not change what it
+    // reports back.
+    struct WindowlessWindow final : Window {
+        WindowlessWindow() : Window("windowless") {}
+    };
+
+    WindowlessWindow window;
+    CHECK_FALSE(window.fullscreen());
+
+    const Result<void> refused = window.set_fullscreen(true);
+    CHECK_FALSE(refused.ok());
+    CHECK_FALSE(window.fullscreen());
+}
+
 TEST_CASE("a headless engine comes up without a graphics device") {
     Engine engine;
     REQUIRE(engine.initialize(null_config()).ok());

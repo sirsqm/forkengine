@@ -47,6 +47,10 @@ public:
     [[nodiscard]] Result<void> set_cursor_mode(CursorMode mode) override;
     [[nodiscard]] CursorMode cursor_mode() const noexcept override;
 
+    // Records the state so a test can read it back; there is no display to fill.
+    [[nodiscard]] Result<void> set_fullscreen(bool fullscreen) override;
+    [[nodiscard]] bool fullscreen() const noexcept override;
+
     // No context, so there is no entry point to resolve.
     [[nodiscard]] void* get_proc_address(const char* name) const override;
 
@@ -60,6 +64,7 @@ private:
     u32 height_ = 0;
     bool close_requested_ = false;
     CursorMode cursor_mode_ = CursorMode::Normal;
+    bool fullscreen_ = false;
 };
 
 } // namespace fe

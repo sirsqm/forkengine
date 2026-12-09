@@ -531,6 +531,26 @@ CursorMode WebWindow::cursor_mode() const noexcept {
     return cursor_mode_;
 }
 
+Result<void> WebWindow::set_fullscreen(bool fullscreen) {
+    if (fullscreen == fullscreen_) {
+        return {};
+    }
+    const EMSCRIPTEN_RESULT result =
+        fullscreen ? emscripten_request_fullscreen(canvas_selector_.c_str(), true) : emscripten_exit_fullscreen();
+    // DEFERRED means the browser accepted the request and will apply it once the
+    // current user gesture completes, which is a success for our purposes.
+    if (result != EMSCRIPTEN_RESULT_SUCCESS && result != EMSCRIPTEN_RESULT_DEFERRED) {
+        return Error(fullscreen ? "the browser refused the fullscreen request for this canvas"
+                                : "the browser refused to leave fullscreen");
+    }
+    fullscreen_ = fullscreen;
+    return {};
+}
+
+bool WebWindow::fullscreen() const noexcept {
+    return fullscreen_;
+}
+
 void* WebWindow::get_proc_address(const char* name) const {
     // WebGL2's entry points come from the browser. Emscripten exposes them by
     // name through the WebGL2 binding, which is the web equivalent of the

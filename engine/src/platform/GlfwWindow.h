@@ -49,6 +49,11 @@ public:
     [[nodiscard]] Result<void> set_cursor_mode(CursorMode mode) override;
     [[nodiscard]] CursorMode cursor_mode() const noexcept override;
 
+    // Switches the window onto the primary monitor's video mode, or back to the
+    // windowed rectangle saved on the way in.
+    [[nodiscard]] Result<void> set_fullscreen(bool fullscreen) override;
+    [[nodiscard]] bool fullscreen() const noexcept override;
+
     // Resolves an OpenGL entry point through GLFW's loader, which asks the
     // current context's driver. This is what the graphics backend loads its
     // function pointers with.
@@ -65,6 +70,15 @@ private:
     // The mode last accepted by set_cursor_mode(), reported back by
     // cursor_mode() so a caller can read the state without asking GLFW.
     CursorMode cursor_mode_ = CursorMode::Normal;
+
+    // The last fullscreen request accepted by set_fullscreen().
+    bool fullscreen_ = false;
+    // The windowed position and size saved when entering fullscreen, so leaving
+    // it restores the same rectangle instead of a default one.
+    int windowed_x_ = 0;
+    int windowed_y_ = 0;
+    int windowed_width_ = 1280;
+    int windowed_height_ = 720;
 };
 
 } // namespace fe

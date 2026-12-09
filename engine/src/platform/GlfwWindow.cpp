@@ -539,6 +539,38 @@ CursorMode GlfwWindow::cursor_mode() const noexcept {
     return cursor_mode_;
 }
 
+Result<void> GlfwWindow::set_fullscreen(bool fullscreen) {
+    auto* handle = static_cast<GLFWwindow*>(native_handle());
+    if (handle == nullptr) {
+        return Error("cannot change fullscreen on a window with no handle");
+    }
+    if (fullscreen == fullscreen_) {
+        return {};
+    }
+    if (fullscreen) {
+        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+        if (monitor == nullptr) {
+            return Error("no monitor is available to enter fullscreen");
+        }
+        const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+        if (mode == nullptr) {
+            return Error("the primary monitor reports no video mode");
+        }
+        glfwGetWindowPos(handle, &windowed_x_, &windowed_y_);
+        glfwGetWindowSize(handle, &windowed_width_, &windowed_height_);
+        glfwSetWindowMonitor(handle, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    } else {
+        glfwSetWindowMonitor(handle, nullptr, windowed_x_, windowed_y_, windowed_width_, windowed_height_,
+                             GLFW_DONT_CARE);
+    }
+    fullscreen_ = fullscreen;
+    return {};
+}
+
+bool GlfwWindow::fullscreen() const noexcept {
+    return fullscreen_;
+}
+
 void GlfwWindow::set_icon(const WindowIcon& icon) {
     if (icon.empty()) {
         return;

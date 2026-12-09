@@ -86,6 +86,15 @@ CursorMode Window::cursor_mode() const noexcept {
     return CursorMode::Normal;
 }
 
+Result<void> Window::set_fullscreen(bool fullscreen) {
+    (void)fullscreen;
+    return Error("fullscreen is not supported by this window backend");
+}
+
+bool Window::fullscreen() const noexcept {
+    return false;
+}
+
 void Window::set_icon(const WindowIcon& icon) {
     (void)icon;
 }

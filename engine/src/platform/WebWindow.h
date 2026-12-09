@@ -70,6 +70,13 @@ public:
     [[nodiscard]] Result<void> set_cursor_mode(CursorMode mode) override;
     [[nodiscard]] CursorMode cursor_mode() const noexcept override;
 
+    // Asks the browser's Fullscreen API to fill the display with the canvas, or
+    // to leave it, and reports the browser's refusal as an Error. A browser
+    // generally only grants fullscreen inside a user gesture, so a request made
+    // from a frame may be rejected; the caller decides how to react.
+    [[nodiscard]] Result<void> set_fullscreen(bool fullscreen) override;
+    [[nodiscard]] bool fullscreen() const noexcept override;
+
     // Resolves a WebGL2 entry point as Emscripten exposes it. This is what the
     // graphics backend loads its function pointers with on the web target.
     [[nodiscard]] void* get_proc_address(const char* name) const override;
@@ -115,6 +122,7 @@ private:
     u32 height_ = 0;
     bool close_requested_ = false;
     CursorMode cursor_mode_ = CursorMode::Normal;
+    bool fullscreen_ = false;
 
     // The drawing buffer's size in device pixels, recorded by sync_canvas_size().
     //
