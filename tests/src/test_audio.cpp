@@ -2595,6 +2595,57 @@ TEST_CASE("the system derives a moving source's velocity and applies Doppler") {
     CHECK(system.last_peak() > 0.0f);
 }
 
+TEST_CASE("an authored source velocity drives the Doppler shift without moving the node") {
+    // A source can carry its own velocity for motion the node does not express -
+    // a projectile whose position a physics step owns, or one that should sound
+    // fast while its node is pinned. The system adds it to the derived term, so
+    // the pitch shifts with the node standing still.
+    audio::NullAudioDevice device;
+    REQUIRE(device.open(8000, 1));
+    REQUIRE_FALSE(device.start());
+
+    audio::AudioSystem system(&device);
+    system.set_listener_position(Vec3{0.0f, 0.0f, 0.0f});
+    system.set_doppler_enabled(true);
+    system.set_speed_of_sound(343.0f);
+
+    Scene scene;
+    Node* node = scene.create_node("Projectile");
+    node->transform().position = Vec3{10.0f, 0.0f, 0.0f};
+    auto* source = node->add_component<audio::AudioSource>();
+    source->clip = mono_clip(8000, std::vector<f32>(8000, 1.0f));
+    source->loop = true;
+    source->play_on_start = true;
+    source->spatial = true;
+    source->doppler = true;
+    source->min_distance = 1.0f;
+    source->max_distance = 1000.0f;
+
+    // A still node with no authored velocity is exactly unshifted.
+    system.update(step(0.05f), scene);
+    REQUIRE(system.voice_count() == 1);
+    CHECK(system.voice_doppler(0) == doctest::Approx(1.0f));
+
+    // The node does not move; the authored velocity flies the source at the
+    // listener along -X, so the voice is pitched up.
+    source->velocity = Vec3{-34.3f, 0.0f, 0.0f};
+    system.update(step(0.05f), scene);
+    CHECK(system.voice_doppler(0) > 1.0f);
+
+    // Reversed, the same authored speed recedes and the pitch drops.
+    source->velocity = Vec3{34.3f, 0.0f, 0.0f};
+    system.update(step(0.05f), scene);
+    CHECK(system.voice_doppler(0) < 1.0f);
+
+    // Doppler off ignores the authored velocity like every other input.
+    system.set_doppler_enabled(false);
+    system.update(step(0.05f), scene);
+    CHECK(system.voice_doppler(0) == doctest::Approx(1.0f));
+
+    // An index past the tracked voices reads as no shift.
+    CHECK(system.voice_doppler(7) == doctest::Approx(1.0f));
+}
+
 // ---------------------------------------------------------------------------
 // Fades: the authored ramp into a voice and out of it on stop()
 // ---------------------------------------------------------------------------

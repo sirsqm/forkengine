@@ -98,6 +98,11 @@ void register_audio_source(Registry& registry) {
         "cone_outer_gain", &audio::AudioSource::cone_outer_gain, ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_scalar<audio::AudioSource, bool>("doppler", &audio::AudioSource::doppler, ValueKind::Bool, &defaults));
+    // The source's authored velocity, added to the motion derived from its node.
+    // Zero is the default, so a document written before this field reads back as
+    // it played: only the node's own motion shifts the pitch.
+    desc.properties.push_back(make_vector_group<audio::AudioSource, Vec3>("velocity", &audio::AudioSource::velocity,
+                                                                          "Vec3", {"x", "y", "z"}));
     // The fade ramps, in seconds. Zero is the pre-fade behaviour (start at full
     // gain, release at once on a stop), so a document written before fades reads
     // back as it played.

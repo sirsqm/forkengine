@@ -199,6 +199,13 @@ public:
     [[nodiscard]] u64 mixed_frames() const noexcept { return mixed_frames_; }
     [[nodiscard]] f32 last_peak() const noexcept { return last_peak_; }
 
+    // The Doppler factor the mixer applied to voice `index` on the last update:
+    // above 1 for a voice approaching the listener, below 1 for one receding, and
+    // exactly 1 when nothing is moving or Doppler is off. 1 for an index past the
+    // tracked voices. Exposed like `last_peak` so a test can assert that an
+    // authored velocity reached the mix without re-deriving the factor.
+    [[nodiscard]] f32 voice_doppler(usize index) const noexcept;
+
     // The largest absolute sample the mixer has ever produced. Unlike last_peak()
     // it is cumulative, so it is the robust "did this system ever make a sound"
     // signal: the final frame of a run is often silent (a one-shot has ended),

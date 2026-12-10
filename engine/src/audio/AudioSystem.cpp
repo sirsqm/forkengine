@@ -78,6 +78,10 @@ usize AudioSystem::playing_voice_count() const noexcept {
     return count;
 }
 
+f32 AudioSystem::voice_doppler(usize index) const noexcept {
+    return index < entries_.size() ? entries_[index].voice.doppler : 1.0f;
+}
+
 void AudioSystem::set_bus_gain(std::string_view name, f32 gain) {
     // The master bus is not a group; its gain is owned by set_master_gain so the
     // value has a single owner. Naming it here is a no-op rather than a second
@@ -250,15 +254,16 @@ void AudioSystem::update(const FrameContext& context, Scene& scene) {
         entry.voice.cone_direction =
             cone_active ? transform_direction(world, Vec3{0.0f, 0.0f, -1.0f}).normalized() : Vec3{};
 
-        // Velocity, for the Doppler shift, derived from how far the node moved
-        // since the previous frame. The first frame an entry exists has no
-        // previous sample, so the velocity is zero and no shift is applied; a
-        // later frame differences against the sample stored then. A non-positive
-        // delta (a paused step) leaves the previous position in place and reports
-        // no velocity, so a pause does not register as a huge jump.
-        entry.voice.velocity = Vec3{};
+        // Velocity, for the Doppler shift: the source's authored velocity plus
+        // the motion derived from how far the node moved since the previous
+        // frame. The first frame an entry exists has no previous sample, so the
+        // derived term is zero and only an authored velocity applies; a later
+        // frame differences against the sample stored then. A non-positive delta
+        // (a paused step) leaves the previous position in place and adds no
+        // derived velocity, so a pause does not register as a huge jump.
+        entry.voice.velocity = source->velocity;
         if (entry.has_previous_position && context.delta_time > 0.0f) {
-            entry.voice.velocity = (entry.voice.world_position - entry.previous_position) / context.delta_time;
+            entry.voice.velocity += (entry.voice.world_position - entry.previous_position) / context.delta_time;
         }
         entry.previous_position = entry.voice.world_position;
         entry.has_previous_position = true;

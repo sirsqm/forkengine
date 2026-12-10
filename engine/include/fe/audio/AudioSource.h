@@ -138,6 +138,16 @@ public:
     // air for a metre-unit scene.
     bool doppler = false;
 
+    // The source's own linear velocity, in world units per second, added to the
+    // velocity the system derives from the node's motion. A source that moves its
+    // node needs nothing here: the AudioSystem differences the node's position
+    // each frame. This is for motion that is known without moving the node - a
+    // projectile whose position a physics step owns, or a source that should
+    // sound fast while its node is pinned. The zero vector (the default) adds
+    // nothing, so an existing scene is unaffected. Ignored while `spatial` or
+    // `doppler` is false, like every other Doppler input.
+    Vec3 velocity{};
+
     // The mixing group this source routes to, matched by name against the
     // AudioSystem's bus table (see AudioBus.h). Empty means the master bus: the
     // source is scaled by the master gain alone. The bus's gain scales every

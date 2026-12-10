@@ -100,6 +100,8 @@ TEST_CASE("an audio source's distance model and rolloff round-trip") {
     source->max_distance = 40.0f;
     source->distance_model = audio::DistanceModel::Exponential;
     source->rolloff = 2.5f;
+    source->doppler = true;
+    source->velocity = Vec3{-3.0f, 1.5f, 8.0f};
 
     auto text = serialization::scene::to_json(original);
     REQUIRE(text);
@@ -118,6 +120,10 @@ TEST_CASE("an audio source's distance model and rolloff round-trip") {
     // stringify, which MSVC rejects.
     CHECK(static_cast<int>(reloaded->distance_model) == static_cast<int>(audio::DistanceModel::Exponential));
     CHECK(reloaded->rolloff == doctest::Approx(2.5f));
+    CHECK(reloaded->doppler);
+    CHECK(reloaded->velocity.x == doctest::Approx(-3.0f));
+    CHECK(reloaded->velocity.y == doctest::Approx(1.5f));
+    CHECK(reloaded->velocity.z == doctest::Approx(8.0f));
 }
 
 TEST_CASE("node identity survives a round trip") {
