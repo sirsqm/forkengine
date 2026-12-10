@@ -169,6 +169,7 @@ rather than editing it.
 | [0161](0161-cascaded-directional-shadows.md) | Cascaded directional shadows | Accepted |
 | [0162](0162-view-matrix-rows.md) | The view matrix's basis vectors are rows | Accepted |
 | [0163](0163-animated-tiles.md) | Animated tiles on the tilemap's own clock | Accepted |
+| [0164](0164-authored-source-velocity.md) | A source may author its own Doppler velocity | Accepted |
 
 ## Format
 
