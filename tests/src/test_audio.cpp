@@ -1161,6 +1161,61 @@ TEST_CASE("a voice on no bus is scaled by the master gain alone") {
     CHECK(output[0] == doctest::Approx(0.25f)); // 1.0 * master 0.25
 }
 
+TEST_CASE("a master gain of one leaves the mix byte for byte unchanged") {
+    auto clip = mono_clip(8000, {0.25f, -0.5f, 0.75f, 1.0f});
+    audio::Voice voices[2];
+    voices[0].clip = clip.get();
+    voices[1].clip = clip.get();
+
+    // The default-constructed params carry the implicit master gain of one.
+    audio::MixParams defaults;
+    f32 default_output[4] = {};
+    static_cast<void>(audio::mix_voices(voices, 1, default_output, 4, 1, 8000, defaults));
+
+    audio::MixParams explicit_one;
+    explicit_one.master_gain = 1.0f;
+    f32 one_output[4] = {};
+    static_cast<void>(audio::mix_voices(&voices[1], 1, one_output, 4, 1, 8000, explicit_one));
+
+    for (usize i = 0; i < 4; ++i) {
+        CHECK(default_output[i] == one_output[i]);
+    }
+}
+
+TEST_CASE("the master gain scales the mix and restoring it returns the level") {
+    auto clip = mono_clip(8000, {1.0f, 1.0f, 1.0f, 1.0f});
+    audio::Voice voice;
+    voice.clip = clip.get();
+
+    audio::MixParams params;
+    params.master_gain = 0.5f;
+    f32 ducked[1] = {};
+    static_cast<void>(audio::mix_voices(&voice, 1, ducked, 1, 1, 8000, params));
+    CHECK(ducked[0] == doctest::Approx(0.5f));
+
+    params.master_gain = 1.0f;
+    f32 restored[1] = {};
+    static_cast<void>(audio::mix_voices(&voice, 1, restored, 1, 1, 8000, params));
+    CHECK(restored[0] == doctest::Approx(1.0f));
+}
+
+TEST_CASE("a zero master gain is silent but the voice keeps advancing") {
+    auto clip = mono_clip(8000, {1.0f, 1.0f, 1.0f, 1.0f});
+    audio::Voice voice;
+    voice.clip = clip.get();
+
+    audio::MixParams params;
+    params.master_gain = 0.0f;
+
+    f32 output[2] = {};
+    const f32 peak = audio::mix_voices(&voice, 1, output, 2, 1, 8000, params);
+    CHECK(output[0] == doctest::Approx(0.0f));
+    CHECK(output[1] == doctest::Approx(0.0f));
+    CHECK(peak == doctest::Approx(0.0f));
+    CHECK(voice.position == doctest::Approx(2.0));
+    CHECK(voice.frames_played == 2);
+}
+
 TEST_CASE("a muted bus is silent but still advances the voice") {
     auto clip = mono_clip(8000, {1.0f, 1.0f, 1.0f, 1.0f});
     audio::Voice voice;
