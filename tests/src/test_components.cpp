@@ -247,6 +247,48 @@ TEST_CASE("zooming in narrows the visible world extent") {
     CHECK(right_edge.x == doctest::Approx(1.0f).epsilon(1e-4));
 }
 
+TEST_CASE("camera zoom limits clamp a request to the nearest bound") {
+    Scene scene;
+    Node* node = scene.create_node("Camera");
+    auto* camera = node->add_component<Camera2D>();
+
+    // With both limits unset the authored zoom is accepted unchanged, which is
+    // the behaviour every existing camera had.
+    camera->set_zoom(7.5f);
+    CHECK(camera->zoom == doctest::Approx(7.5f));
+    camera->zoom = 12.0f;
+    CHECK(camera->clamped_zoom() == doctest::Approx(12.0f));
+
+    camera->min_zoom = 0.5f;
+    camera->max_zoom = 4.0f;
+
+    camera->set_zoom(0.0f);
+    CHECK(camera->zoom == doctest::Approx(0.5f));
+    camera->set_zoom(-3.0f);
+    CHECK(camera->zoom == doctest::Approx(0.5f));
+    camera->set_zoom(9.0f);
+    CHECK(camera->zoom == doctest::Approx(4.0f));
+    camera->set_zoom(2.0f);
+    CHECK(camera->zoom == doctest::Approx(2.0f));
+
+    // The clamped zoom is what the view-projection matrix is built from, even
+    // when a script writes the field directly instead of going through the
+    // setter. At the minimum 0.5 the half-width is 800 / 0.5 / 2 = 800 world
+    // units, so world x=800 lands on the right edge.
+    camera->zoom = 0.0f;
+    const Mat4 view_projection = camera->view_projection(800, 600);
+    const Vec3 right_edge = transform_point(view_projection, Vec3{800.0f, 0.0f, 0.0f});
+    CHECK(right_edge.x == doctest::Approx(1.0f).epsilon(1e-4));
+
+    // A single bound leaves the other side alone.
+    camera->min_zoom = 0.0f;
+    camera->max_zoom = 3.0f;
+    camera->set_zoom(0.25f);
+    CHECK(camera->zoom == doctest::Approx(0.25f));
+    camera->set_zoom(10.0f);
+    CHECK(camera->zoom == doctest::Approx(3.0f));
+}
+
 TEST_CASE("a reference box is fitted into the viewport, so its edges stay visible") {
     Scene scene;
     Node* node = scene.create_node("Camera");

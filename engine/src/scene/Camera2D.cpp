@@ -10,6 +10,28 @@
 
 namespace fe {
 
+namespace {
+
+f32 clamp_zoom(f32 value, f32 min_zoom, f32 max_zoom) noexcept {
+    if (min_zoom > 0.0f) {
+        value = std::max(value, min_zoom);
+    }
+    if (max_zoom > 0.0f) {
+        value = std::min(value, max_zoom);
+    }
+    return value;
+}
+
+} // namespace
+
+f32 Camera2D::clamped_zoom() const noexcept {
+    return clamp_zoom(zoom, min_zoom, max_zoom);
+}
+
+void Camera2D::set_zoom(f32 value) noexcept {
+    zoom = clamp_zoom(value, min_zoom, max_zoom);
+}
+
 void Camera2D::add_trauma(f32 amount) noexcept {
     shake_trauma = std::clamp(shake_trauma + amount, 0.0f, 1.0f);
 }
@@ -38,7 +60,13 @@ Vec2 Camera2D::shake_offset() const noexcept {
 
 Mat4 Camera2D::view_projection(u32 viewport_width, u32 viewport_height) const noexcept {
     FE_CHECK(viewport_width > 0 && viewport_height > 0);
-    FE_CHECK(zoom > 0.0f);
+
+    // Clamp the authored zoom before the fit, so the limits describe the zoom a
+    // game asked for rather than a viewport-dependent scale. A camera with no
+    // limits returns `zoom` unchanged, and a non-positive zoom is still a
+    // programming error rather than a silently collapsed view.
+    const f32 requested_zoom = clamped_zoom();
+    FE_CHECK(requested_zoom > 0.0f);
 
     // Centre the visible box on the owning node's world position. The camera
     // node's own scale does not change the visible extent; only `zoom` does,
@@ -50,11 +78,11 @@ Mat4 Camera2D::view_projection(u32 viewport_width, u32 viewport_height) const no
     // unchanged and one formula covers both modes. `zoom` multiplies the fit,
     // which keeps it meaningful as a zoom-in on top of the fit rather than a
     // second, conflicting scale.
-    f32 effective_zoom = zoom;
+    f32 effective_zoom = requested_zoom;
     if (reference_width > 0.0f && reference_height > 0.0f) {
         const f32 fit = std::min(static_cast<f32>(viewport_width) / reference_width,
                                  static_cast<f32>(viewport_height) / reference_height);
-        effective_zoom = zoom * fit;
+        effective_zoom = requested_zoom * fit;
     }
 
     const f32 half_width = static_cast<f32>(viewport_width) * 0.5f / effective_zoom;

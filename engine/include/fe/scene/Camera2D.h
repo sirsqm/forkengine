@@ -24,6 +24,21 @@ public:
     // viewport's reference resolution.
     f32 zoom = 1.0f;
 
+    // Optional limits on `zoom`. Zero (the default) leaves that bound unset, so
+    // an existing camera stays unbounded and keeps its authored zoom. When a
+    // limit is set, a request outside it is clamped to the nearest bound, which
+    // stops a pinch or a script from collapsing or inverting the view.
+    f32 min_zoom = 0.0f;
+    f32 max_zoom = 0.0f;
+
+    // Sets `zoom`, clamped to the configured limits. Prefer this over assigning
+    // `zoom` when the limits are in use.
+    void set_zoom(f32 value) noexcept;
+
+    // `zoom` after applying the configured limits. view_projection() uses this,
+    // so even a direct write to `zoom` cannot collapse or invert the view.
+    [[nodiscard]] f32 clamped_zoom() const noexcept;
+
     // The world-space box the camera fits into the viewport. When both are
     // greater than zero the box is scaled uniformly -- so nothing stretches --
     // until it fits, and whatever the viewport's aspect shows around it is
