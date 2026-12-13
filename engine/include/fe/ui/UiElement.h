@@ -112,6 +112,14 @@ public:
     // of the numbers an author typed.
     Vec2 scroll{};
 
+    // --- Appearance: opacity ----------------------------------------------
+    // Global alpha multiplier applied to every layer this element draws (fill,
+    // texture, and text). One (the default) leaves the authored colours exactly
+    // as they are, so existing UI is unaffected; zero hides the element's quads
+    // without removing it from layout. Values outside zero to one are clamped at
+    // extraction.
+    f32 opacity = 1.0f;
+
     // --- Appearance: fill --------------------------------------------------
     // A solid colour quad behind everything else. Alpha 0 (the default) draws
     // nothing, so an element that only carries text or a texture is the norm.

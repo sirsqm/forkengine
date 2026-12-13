@@ -763,6 +763,12 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
     // and the draw step scissors it to `resolved.clip`.
     const ui::Rect clip = resolved.clip;
     const bool has_clip = resolved.has_clip;
+    const f32 opacity =
+        element.opacity < 0.0f ? 0.0f : (element.opacity > 1.0f ? 1.0f : element.opacity);
+    const auto with_opacity = [opacity](Vec4 color) noexcept {
+        color.w *= opacity;
+        return color;
+    };
 
     // The box's centre and size, in viewport pixels, as the world walks express
     // them. The UI pass draws with a top-left-origin, +Y-down projection, so a
@@ -788,7 +794,7 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
         instance.world = ui_world(center);
         instance.size = box.size;
         instance.uv = Vec4{0.0f, 0.0f, 1.0f, 1.0f};
-        instance.color = element.fill;
+        instance.color = with_opacity(element.fill);
         instance.layer = resolved.layer;
         instance.clip = clip;
         instance.has_clip = has_clip;
@@ -804,7 +810,7 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
             instance.world = ui_world(center);
             instance.size = box.size;
             instance.uv = element.texture_uv;
-            instance.color = element.texture_color;
+            instance.color = with_opacity(element.texture_color);
             instance.layer = resolved.layer;
             instance.clip = clip;
             instance.has_clip = has_clip;
@@ -854,7 +860,7 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
     }
     const f32 baseline = pen_y + line_height;
 
-    const Vec4 color = element.text_color;
+    const Vec4 color = with_opacity(element.text_color);
     const i32 layer = resolved.layer;
     for (const char raw : element.text) {
         const u8 code = static_cast<u8>(raw);

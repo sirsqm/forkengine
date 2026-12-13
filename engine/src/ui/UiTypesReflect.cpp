@@ -174,6 +174,8 @@ void register_ui_element(Registry& registry) {
 
     // --- Appearance ---
     desc.properties.push_back(
+        make_scalar<UiElement, f32>("opacity", &UiElement::opacity, ValueKind::Float, &defaults));
+    desc.properties.push_back(
         with_color(make_vector_group<UiElement, Vec4>("fill", &UiElement::fill, "Vec4", {"r", "g", "b", "a"})));
     desc.properties.push_back(make_texture_ref("texture", &UiElement::texture));
     desc.properties.push_back(

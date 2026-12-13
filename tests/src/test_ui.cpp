@@ -149,6 +149,37 @@ TEST_CASE("a fill extracts one untextured quad") {
     CHECK(instance.color == element->fill);
 }
 
+TEST_CASE("an element's opacity multiplies its extracted alpha") {
+    Scene scene;
+    Node* canvas_node = add_canvas(scene);
+    Node* element_node = add_element(canvas_node, "Panel", ui::UiSize::fixed(100.0f), ui::UiSize::fixed(50.0f),
+                                     ui::UiAnchor::TopLeft, Vec2{10.0f, 20.0f});
+    auto* element = element_node->get_component<ui::UiElement>();
+    element->fill = Vec4{0.2f, 0.4f, 0.6f, 0.8f};
+    element->opacity = 0.5f;
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_ui(scene, 1280, 720, instances);
+    REQUIRE(instances.size() == 1);
+    const render::SpriteInstance& faded = instances.front();
+    // Only alpha is scaled; the authored rgb and the laid-out geometry are not.
+    CHECK(faded.color.x == doctest::Approx(0.2f));
+    CHECK(faded.color.y == doctest::Approx(0.4f));
+    CHECK(faded.color.z == doctest::Approx(0.6f));
+    CHECK(faded.color.w == doctest::Approx(0.4f));
+    CHECK(faded.size.x == doctest::Approx(100.0f));
+    CHECK(faded.size.y == doctest::Approx(50.0f));
+    CHECK(faded.world.m[12] == doctest::Approx(60.0f));
+    CHECK(faded.world.m[13] == doctest::Approx(45.0f));
+
+    // The default opacity of one leaves the instance exactly as authored.
+    element->opacity = 1.0f;
+    instances.clear();
+    render::extract_ui(scene, 1280, 720, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances.front().color == element->fill);
+}
+
 TEST_CASE("a rotated element's quad corners turn about its centre") {
     Scene scene;
     Node* canvas_node = add_canvas(scene);
