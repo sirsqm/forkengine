@@ -162,6 +162,36 @@ TEST_CASE("a large delta advances several frames at once") {
     CHECK(animator->current_frame == 0); // wrapped (looping, 4 frames)
 }
 
+TEST_CASE("a playback-rate multiplier scales the frame advance") {
+    // The same elapsed time at half, normal, and double rate should advance the
+    // frame half, one, and twice as far. 16 cells keeps every result in range.
+    auto frames_after = [](f32 speed) {
+        Scene scene;
+        auto* animator = add_animated_sprite(scene, 16, 1, 10.0f);
+        animator->speed = speed;
+        SpriteAnimationSystem system;
+        system.update(frame(0.4f), scene); // 4 cells at 1x
+        return animator->current_frame;
+    };
+
+    CHECK(frames_after(0.5f) == 2);
+    CHECK(frames_after(1.0f) == 4);
+    CHECK(frames_after(2.0f) == 8);
+}
+
+TEST_CASE("a zero playback rate holds the current frame") {
+    Scene scene;
+    auto* animator = add_animated_sprite(scene, 4, 1, 10.0f);
+    animator->speed = 0.0f;
+
+    SpriteAnimationSystem system;
+    for (int i = 0; i < 10; ++i) {
+        system.update(frame(0.25f), scene);
+    }
+    CHECK(animator->current_frame == 0);
+    CHECK(system.last_advanced_count() == 0);
+}
+
 TEST_CASE("looping wraps and non-looping clamps to the last frame") {
     Scene looping;
     auto* wrap = add_animated_sprite(looping, 2, 2, 8.0f, /*loop=*/true);
@@ -339,6 +369,7 @@ TEST_CASE("a sprite animator round-trips through the serializer via reflection")
     animator->frames_x = 8;
     animator->frames_y = 2;
     animator->fps = 12.5f;
+    animator->speed = 2.5f;
     animator->playing = false;
     animator->loop = false;
     animator->current_frame = 5;
@@ -356,6 +387,7 @@ TEST_CASE("a sprite animator round-trips through the serializer via reflection")
     CHECK(loaded_animator->frames_x == 8);
     CHECK(loaded_animator->frames_y == 2);
     CHECK(loaded_animator->fps == doctest::Approx(12.5f));
+    CHECK(loaded_animator->speed == doctest::Approx(2.5f));
     CHECK(loaded_animator->playing == false);
     CHECK(loaded_animator->loop == false);
     CHECK(loaded_animator->current_frame == 5);

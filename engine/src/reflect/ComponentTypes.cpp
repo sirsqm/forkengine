@@ -115,6 +115,9 @@ void register_sprite_animator(Registry& registry) {
     desc.properties.push_back(with_range(
         make_scalar<SpriteAnimator, f32>("fps", &SpriteAnimator::fps, ValueKind::Float, &defaults), 0.0, 60.0, 0.5));
     desc.properties.push_back(
+        with_range(make_scalar<SpriteAnimator, f32>("speed", &SpriteAnimator::speed, ValueKind::Float, &defaults), 0.0,
+                   8.0, 0.25));
+    desc.properties.push_back(
         make_scalar<SpriteAnimator, bool>("playing", &SpriteAnimator::playing, ValueKind::Bool, &defaults));
     desc.properties.push_back(
         make_scalar<SpriteAnimator, bool>("loop", &SpriteAnimator::loop, ValueKind::Bool, &defaults));

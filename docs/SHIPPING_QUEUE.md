@@ -1722,6 +1722,80 @@ ellipsis glyph when it truncated, a label that fits is laid out unchanged, and a
 test asserts the measured width stays within the limit and the final glyph is
 the ellipsis only for the truncated case.
 
+### `camera2d-bounds-clamp`
+
+A `Camera2D` follows its node anywhere, so a body walking to the level's edge
+drags the view past the map and shows empty space beyond it.
+
+**Done when** `Camera2D` carries an optional world-space bounds rectangle, the
+view translation is clamped so the visible box stays inside it when the box is
+smaller than the bounds, an unset (zero-size) bounds leaves the view untouched,
+and a test asserts a target outside the bounds keeps the visible box inside them
+while a camera already within them is unchanged.
+
+### `tilemap-layer-offset`
+
+A tilemap draws at its node's transform only, so a parallax background cannot
+scroll at a different rate from the foreground without a second node per layer
+and a script moving each one.
+
+**Done when** a `Tilemap` carries a draw offset in world units applied during
+extraction, the default zero leaves every extracted instance exactly as before,
+and a test asserts a non-zero offset shifts every cell's instance position by
+that amount while a zero offset reproduces the old output byte for byte.
+
+### `physics2d-velocity-clamp`
+
+A 2D body's linear velocity is unbounded, so a stack of impulses or a bad script
+can fling it through the level in a single step.
+
+**Done when** a 2D rigid body carries a maximum speed, the world clamps the
+velocity magnitude after integration while leaving its direction intact, a
+default of zero disables the clamp, and a test asserts a body launched faster
+than the limit ends the step at the limit while one below it is untouched.
+
+### `scene-node-tag-query`
+
+Finding gameplay nodes means walking the whole graph and comparing names, which
+is fragile when several nodes share a name and cannot express "all enemies".
+
+**Done when** a node carries an optional tag string and `Scene` offers a query
+returning every node with a given tag in scene order, an empty tag matches
+nothing, and a test asserts the query returns exactly the tagged nodes and omits
+the untagged ones.
+
+### `audio-source-loop-region`
+
+A looping `AudioSource` repeats the whole clip, so a music track with an intro
+cannot loop only its body and a footstep cannot skip its attack transient.
+
+**Done when** `AudioSource` carries loop start and end offsets in seconds, a
+looping source wraps from the end back to the start, the default zero-length
+region loops the whole clip as before, an out-of-range region is clamped to the
+clip rather than reading out of bounds, and a test asserts a non-zero region's
+read position wraps to the start instead of to sample zero.
+
+### `sprite2d-nine-slice`
+
+Scaling a panel sprite stretches its borders, so a UI box built from one texture
+distorts its corners and its outline thickness with the panel size.
+
+**Done when** `Sprite2D` carries a nine-slice border (four edge insets in
+texels), extraction emits nine instances with the corners unscaled and the edges
+and centre stretched between them, a zero border leaves the single stretched
+quad exactly as before, and a test asserts a bordered sprite produces nine
+instances whose corner quads keep their authored texel size.
+
+### `tilemap-tile-flip`
+
+A tile can only draw in its authored orientation, so a mirrored wall or a
+flipped ground tile needs a duplicate in the tileset.
+
+**Done when** a tilemap cell carries horizontal and vertical flip flags applied
+to the tile's UVs during extraction, a cell with no flags keeps its UVs
+unchanged, and a test asserts a flipped cell's UV rectangle is mirrored on the
+requested axis and an unflipped cell is identical to before.
+
 ---
 ## Backlog — not yet ordered
 

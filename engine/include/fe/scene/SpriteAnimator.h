@@ -34,6 +34,12 @@ public:
     // Playback rate. Frames advance at `fps`; a non-positive rate pauses.
     f32 fps = 8.0f;
 
+    // Multiplier on the playback clock, so one clip can drive a slow walk and a
+    // fast run. A rate of one (the default) leaves `fps` alone; a rate of zero
+    // holds the current frame. The accumulator is scaled by this, not `fps`, so
+    // changing the rate mid-clip keeps the fractional progress it already had.
+    f32 speed = 1.0f;
+
     // When false the system does not advance time. The component keeps its
     // current frame, so pausing and resuming is exact.
     bool playing = true;

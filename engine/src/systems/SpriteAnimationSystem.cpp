@@ -69,8 +69,8 @@ void SpriteAnimationSystem::update(const FrameContext& context, Scene& scene) {
         // A degenerate layout, a paused animator, or a non-positive rate
         // contributes no frame advance, but we still publish the UVs below so
         // the sprite reflects the component's current_frame even when stopped.
-        if (total > 1 && animator.playing && animator.fps > 0.0f) {
-            entry.elapsed += context.delta_time * animator.fps;
+        if (total > 1 && animator.playing && animator.fps > 0.0f && animator.speed > 0.0f) {
+            entry.elapsed += context.delta_time * animator.fps * animator.speed;
 
             // Advance whole cells; keep the remainder for the next frame so slow
             // frame rates and short frames both stay accurate.
