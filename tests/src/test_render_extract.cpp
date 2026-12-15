@@ -573,3 +573,36 @@ TEST_CASE("extraction and culling run with no renderer and no device") {
     CHECK(render::cull_meshes(instances, &frustum) == 1);
     CHECK(instances.empty());
 }
+
+TEST_CASE("an inactive subtree is absent from the extracted draw list") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 8, 8);
+
+    Scene scene;
+    scene.create_node("Camera")->add_component<Camera2D>();
+    Node* parent = scene.create_node("Parent");
+    Node* child = parent->create_child<Node>("Sprite");
+    auto* sprite = child->add_component<Sprite2D>();
+    sprite->texture = texture;
+    sprite->size = Vec2{2.0f, 2.0f};
+
+    renderer2d::Renderer2D renderer;
+    REQUIRE(renderer.initialize(device).ok());
+
+    std::vector<render::SpriteInstance> instances;
+    renderer.extract(scene, instances);
+    REQUIRE(instances.size() == 1);
+
+    parent->set_active(false);
+    instances.clear();
+    renderer.extract(scene, instances);
+    CHECK(instances.empty());
+
+    parent->set_active(true);
+    instances.clear();
+    renderer.extract(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK((instances[0].sprite == sprite));
+}

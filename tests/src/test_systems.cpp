@@ -421,3 +421,29 @@ TEST_CASE("a system that leaves the scene does not leak its accumulator") {
     CHECK(animator->current_frame == 0);
     CHECK(system.last_advanced_count() == 0);
 }
+
+TEST_CASE("the animation system skips an inactive node and its descendants") {
+    Scene scene;
+    Node* parent = scene.create_node("Parent");
+    Node* child = parent->create_child<Node>("Child");
+    child->add_component<Sprite2D>();
+    auto* animator = child->add_component<SpriteAnimator>();
+    animator->frames_x = 4;
+    animator->frames_y = 1;
+    animator->fps = 10.0f;
+
+    SpriteAnimationSystem system;
+    parent->set_active(false);
+
+    // A full second of time would advance ten frames if the subtree were
+    // visited; an inactive parent must hide the child from the update.
+    system.update(frame(1.0f), scene);
+    CHECK(animator->current_frame == 0);
+    CHECK(system.last_advanced_count() == 0);
+
+    // Reactivating restores the update; one frame's worth of time advances one.
+    parent->set_active(true);
+    system.update(frame(0.15f), scene);
+    CHECK(animator->current_frame == 1);
+    CHECK(system.last_advanced_count() == 1);
+}

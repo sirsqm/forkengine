@@ -200,3 +200,61 @@ TEST_CASE("for_each_node visits every node depth-first") {
     CHECK(names[1] == "A");
     CHECK(names[2] == "B");
 }
+
+TEST_CASE("an inactive node hides its subtree from the scene traversal") {
+    Scene scene;
+    Node* parent = scene.create_node("Parent");
+    Node* child = parent->create_child<Node>("Child");
+    Node* grandchild = child->create_child<Node>("Grandchild");
+    (void)scene.create_node("Sibling");
+    parent->transform().position = Vec3{3.0f, 4.0f, 0.0f};
+    child->transform().position = Vec3{1.0f, 2.0f, 0.0f};
+
+    CHECK(parent->is_active());
+    CHECK(child->is_active());
+
+    parent->set_active(false);
+
+    std::vector<std::string> visited;
+    scene.for_each_node([&](Node& node) { visited.push_back(node.name()); });
+
+    // The inactive node and every descendant are skipped; an unrelated root is
+    // still visited, so this is a subtree hide rather than a scene-wide stop.
+    REQUIRE(visited.size() == 1);
+    CHECK(visited[0] == "Sibling");
+
+    // Hiding changes nothing about the subtree itself.
+    CHECK((child->parent() == parent));
+    CHECK((grandchild->parent() == child));
+    CHECK(parent->child_count() == 1);
+    CHECK(child->child_count() == 1);
+    CHECK(parent->transform().position.x == doctest::Approx(3.0f));
+    CHECK(child->transform().position.y == doctest::Approx(2.0f));
+
+    // Reactivating the parent restores the whole subtree, including the node's
+    // own transform and its descendants.
+    parent->set_active(true);
+    visited.clear();
+    scene.for_each_node([&](Node& node) { visited.push_back(node.name()); });
+    REQUIRE(visited.size() == 4);
+    CHECK(visited[0] == "Parent");
+    CHECK(visited[1] == "Child");
+    CHECK(visited[2] == "Grandchild");
+    CHECK(visited[3] == "Sibling");
+}
+
+TEST_CASE("an inactive child is skipped without hiding its active siblings") {
+    Scene scene;
+    Node* parent = scene.create_node("Parent");
+    Node* hidden = parent->create_child<Node>("Hidden");
+    Node* shown = parent->create_child<Node>("Shown");
+    hidden->set_active(false);
+
+    std::vector<std::string> visited;
+    scene.for_each_node([&](Node& node) { visited.push_back(node.name()); });
+
+    REQUIRE(visited.size() == 2);
+    CHECK(visited[0] == "Parent");
+    CHECK(visited[1] == "Shown");
+    CHECK(shown->is_active());
+}

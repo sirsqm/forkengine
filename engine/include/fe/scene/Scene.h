@@ -113,6 +113,12 @@ private:
 
     template <typename Fn>
     static void visit_recursive(Node& node, Fn& fn) {
+        // An inactive node hides its whole subtree: traversal stops here, so
+        // both update systems and extraction see neither the node nor its
+        // descendants. Nothing is removed, so reactivating restores them.
+        if (!node.is_active()) {
+            return;
+        }
         fn(node);
         for (const auto& child : node.children()) {
             visit_recursive(*child, fn);

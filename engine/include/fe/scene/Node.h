@@ -96,6 +96,14 @@ public:
 
     [[nodiscard]] bool is_ancestor_of(const Node& other) const noexcept;
 
+    // --- Activity ----------------------------------------------------------
+    // When false the node and its descendants are skipped by the scene's
+    // traversal, so neither the update systems nor render extraction see them.
+    // The subtree itself is untouched -- transform, children and components
+    // stay exactly as they were -- so reactivating restores the hidden state.
+    [[nodiscard]] bool is_active() const noexcept { return active_; }
+    void set_active(bool active) noexcept { active_ = active; }
+
     // --- Transform ---------------------------------------------------------
     [[nodiscard]] Transform& transform() noexcept { return transform_; }
     [[nodiscard]] const Transform& transform() const noexcept { return transform_; }
@@ -209,6 +217,7 @@ private:
     Uuid id_;
     std::string name_;
     Transform transform_{};
+    bool active_ = true;
     Node* parent_ = nullptr;
     Scene* scene_ = nullptr;
     std::vector<std::unique_ptr<Component>> components_;
