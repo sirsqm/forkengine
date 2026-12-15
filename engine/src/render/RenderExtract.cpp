@@ -763,8 +763,7 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
     // and the draw step scissors it to `resolved.clip`.
     const ui::Rect clip = resolved.clip;
     const bool has_clip = resolved.has_clip;
-    const f32 opacity =
-        element.opacity < 0.0f ? 0.0f : (element.opacity > 1.0f ? 1.0f : element.opacity);
+    const f32 opacity = element.opacity < 0.0f ? 0.0f : (element.opacity > 1.0f ? 1.0f : element.opacity);
     const auto with_opacity = [opacity](Vec4 color) noexcept {
         color.w *= opacity;
         return color;
