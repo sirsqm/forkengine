@@ -81,6 +81,19 @@ public:
     // opens its rows up with a larger value and tightens them with a smaller one.
     f32 line_height = 1.0f;
 
+    // Optional maximum width of a line, in world units. Zero (the default) means
+    // no limit, so an existing label lays out exactly as before; a line wider
+    // than the limit is cut short and ends with a single ellipsis glyph, so a
+    // long name fits its panel instead of overflowing it. The limit is applied
+    // per line, so a multi-line label truncates each row independently.
+    f32 max_width = 0.0f;
+
+    // The glyph a truncated line ends with. The atlas is indexed by byte, so the
+    // ellipsis is the ASCII full stop rather than U+2026, which no bitmap font
+    // here carries; a font without that glyph still cuts the line, it just draws
+    // no marker.
+    static constexpr char kEllipsisGlyph = '.';
+
     // Render order within the 2D pass, on the same scale as Sprite2D::layer, so
     // a HUD draws over the game and under a menu.
     i32 layer = 0;
@@ -90,11 +103,27 @@ public:
     // True when the label has nothing to draw: no font, or no text.
     [[nodiscard]] bool empty() const noexcept { return !has_font() || text.empty(); }
 
+    // How much of one line fits inside `max_width`: the number of leading bytes
+    // to draw, whether the line was cut and an ellipsis drawn, and the laid-out
+    // width of what is drawn (ellipsis included). With no limit, or a line that
+    // fits, `glyphs` is the whole line, `truncated` is false, and `width` is the
+    // line's own width.
+    struct LineFit {
+        usize glyphs = 0;
+        bool truncated = false;
+        f32 width = 0.0f;
+    };
+
     // The width of one line in world units at `size`, including the tracking
     // between its glyphs, or 0 with no font. Alignment and measurement both go
     // through it, so a centred line and the width a layout is given cannot
     // disagree.
     [[nodiscard]] f32 line_width(std::string_view line) const noexcept;
+
+    // How much of `line` fits under `max_width`, reserving room for the ellipsis
+    // when it has to cut. The layout and `measured_width()` both go through it,
+    // so the width a label reports is the width it draws.
+    [[nodiscard]] LineFit fit_line(std::string_view line) const noexcept;
 
     // The width of the widest line in world units at `size`, or 0 with no font.
     // A label of one line measures that line, so the answer for existing text is

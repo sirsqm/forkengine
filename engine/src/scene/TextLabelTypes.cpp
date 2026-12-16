@@ -68,6 +68,8 @@ void register_text(Registry& registry) {
         make_scalar<TextLabel, f32>("tracking", &TextLabel::tracking, ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_scalar<TextLabel, f32>("line_height", &TextLabel::line_height, ValueKind::Float, &defaults));
+    desc.properties.push_back(
+        make_scalar<TextLabel, f32>("max_width", &TextLabel::max_width, ValueKind::Float, &defaults));
     desc.properties.push_back(make_scalar<TextLabel, i32>("layer", &TextLabel::layer, ValueKind::Int, &defaults));
     desc.properties.push_back(make_resource_ref<TextLabel, std::shared_ptr<Resource>>(
         "font", &TextLabel::font, "Font",

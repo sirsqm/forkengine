@@ -217,13 +217,13 @@ void append_tile(const Tilemap& map, const Mat4& node_world, const Texture2D* te
 // places the line's left edge relative to the node origin. Measuring first is
 // what lets a score be pinned to a corner without the author knowing its width,
 // and measuring *this* line is what centres each row of a multi-line label about
-// the origin instead of the widest row's box. Shared by the vector and arena
-// walks.
-[[nodiscard]] f32 pen_origin(const TextLabel& label, std::string_view line) noexcept {
+// the origin instead of the widest row's box. `width` is the fitted width, so a
+// truncated line is placed by the text it actually draws. Shared by the vector
+// and arena walks.
+[[nodiscard]] f32 pen_origin(const TextLabel& label, f32 width) noexcept {
     if (label.align == TextLabel::Align::Left) {
         return 0.0f;
     }
-    const f32 width = label.line_width(line);
     return label.align == TextLabel::Align::Center ? -width * 0.5f : -width;
 }
 
@@ -282,9 +282,12 @@ void layout_label(const TextLabel& label, const Mat4& node_world, const Font& fo
     for (;;) {
         const usize break_at = rest.find('\n');
         const std::string_view line = rest.substr(0, break_at);
+        // A line over `max_width` is cut to what fits beside the ellipsis, so the
+        // pen and the emitted glyphs both come from the fitted prefix.
+        const TextLabel::LineFit fit = label.fit_line(line);
 
-        f32 pen_x = pen_origin(label, line);
-        for (usize i = 0; i < line.size(); ++i) {
+        f32 pen_x = pen_origin(label, fit.width);
+        for (usize i = 0; i < fit.glyphs; ++i) {
             const u8 code = static_cast<u8>(line[i]);
             SpriteInstance instance;
             if (resolve_glyph(label, font, node_world, code, Vec2{pen_x, baseline}, texture, instance)) {
@@ -297,6 +300,13 @@ void layout_label(const TextLabel& label, const Mat4& node_world, const Font& fo
             pen_x += font.advance(code) * label.size;
             if (i + 1 < line.size()) {
                 pen_x += label.tracking;
+            }
+        }
+        if (fit.truncated) {
+            SpriteInstance instance;
+            if (resolve_glyph(label, font, node_world, static_cast<u8>(TextLabel::kEllipsisGlyph),
+                              Vec2{pen_x, baseline}, texture, instance)) {
+                emit(instance);
             }
         }
 

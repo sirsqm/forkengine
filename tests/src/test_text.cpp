@@ -81,6 +81,15 @@ namespace {
            std::to_string(width) + R"(,"height":)" + std::to_string(height) + "}";
 }
 
+// A glyph at an explicit atlas cell. The ellipsis uses its own cell so a test can
+// tell the marker apart from the glyphs it replaced.
+[[nodiscard]] std::string glyph_entry_at(f32 u0, f32 v0, f32 u1, f32 v1, f32 advance, f32 width, f32 height) {
+    return R"({"u0":)" + std::to_string(u0) + R"(,"v0":)" + std::to_string(v0) + R"(,"u1":)" + std::to_string(u1) +
+           R"(,"v1":)" + std::to_string(v1) + R"(,"advance":)" + std::to_string(advance) +
+           R"(,"bearing_x":0.0,"bearing_y":0.0,"width":)" + std::to_string(width) + R"(,"height":)" +
+           std::to_string(height) + "}";
+}
+
 // A glyph the atlas holds no ink for: a zero-area cell. It advances and draws
 // nothing, which is how the generator records a space.
 [[nodiscard]] std::string blank_entry(f32 advance) {
@@ -89,7 +98,9 @@ namespace {
 }
 
 // A metrics document whose table is indexed by byte, so a lookup is a bounds
-// check. 'A' and 'B' are inked and one em tall; ' ' is blank and advances.
+// check. 'A', 'B' and '.' are inked and one em tall; ' ' is blank and advances.
+// The full stop is the ellipsis a truncated line ends with, so a test can tell
+// the marker apart from the glyphs it replaced.
 [[nodiscard]] std::string make_metrics() {
     std::string glyphs;
     for (int code = 0; code <= 'B'; ++code) {
@@ -100,6 +111,8 @@ namespace {
             glyphs += blank_entry(0.5f);
         } else if (code == 'A' || code == 'B') {
             glyphs += glyph_entry(0.5f, 0.5f, 1.0f);
+        } else if (code == '.') {
+            glyphs += glyph_entry_at(0.5f, 0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 1.0f);
         } else {
             glyphs += "null";
         }
@@ -324,6 +337,92 @@ TEST_CASE("tracking opens the gap between glyphs and is measured") {
     CHECK(label->measured_width() == doctest::Approx(1.25f));
 }
 
+TEST_CASE("a max width truncates the line and ends it with an ellipsis") {
+    rhi::Device& device = null_device();
+    auto font = make_font(make_atlas(device));
+    const Font::Glyph* ellipsis = font->glyph(static_cast<u8>(TextLabel::kEllipsisGlyph));
+    REQUIRE(ellipsis != nullptr);
+
+    // The four glyphs are 2.0 wide at size 1, so 1.5 holds two of them plus the
+    // 0.5-wide marker and the rest is dropped.
+    constexpr f32 kLimit = 1.5f;
+
+    // No limit is the default: the label lays out exactly as it did before the
+    // limit existed.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        auto* label = node->get_component<TextLabel>();
+        CHECK(label->max_width == doctest::Approx(0.0f));
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        CHECK(instances.size() == 4);
+        CHECK(label->measured_width() == doctest::Approx(2.0f));
+    }
+
+    // A line that fits is untouched: all four glyphs, and the last one is a 'B',
+    // not the marker.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        node->get_component<TextLabel>()->max_width = 2.0f;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        REQUIRE(instances.size() == 4);
+        CHECK(instances.back().uv != ellipsis->uv);
+        CHECK(node->get_component<TextLabel>()->measured_width() == doctest::Approx(2.0f));
+    }
+
+    // Over the limit: two glyphs, then one ellipsis, and the measured width is
+    // the fitted width rather than the dropped text's.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        auto* label = node->get_component<TextLabel>();
+        label->max_width = kLimit;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        REQUIRE(instances.size() == 3);
+        CHECK(instances.back().uv == ellipsis->uv);
+        CHECK(label->measured_width() == doctest::Approx(kLimit));
+        CHECK(label->measured_width() <= kLimit);
+        // The cut starts at the node origin, so the visible line still starts
+        // where an untruncated one would.
+        CHECK((translation_x(instances[0].world) - instances[0].size.x * 0.5f) == doctest::Approx(0.0f));
+    }
+
+    // Right alignment places the fitted line by its drawn width, so it ends at
+    // the origin exactly as an untruncated right-aligned line does.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        auto* label = node->get_component<TextLabel>();
+        label->align = TextLabel::Align::Right;
+        label->max_width = kLimit;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        REQUIRE(instances.size() == 3);
+        const render::SpriteInstance& last = instances.back();
+        CHECK((translation_x(last.world) + last.size.x * 0.5f) == doctest::Approx(0.0f));
+    }
+
+    // The arena walk lays out the same fitted line, so truncation needs no
+    // separate handling there.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        node->get_component<TextLabel>()->max_width = kLimit;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        FrameArena arena(4096);
+        std::vector<render::SpriteInstance> storage(instances.size());
+        REQUIRE(render::extract_text_into(arena, scene, storage, 0) == instances.size());
+        for (usize i = 0; i < instances.size(); ++i) {
+            CHECK(storage[i] == instances[i]);
+        }
+    }
+}
+
 TEST_CASE("a newline starts a new line below the first at the same pen X") {
     rhi::Device& device = null_device();
     Scene scene;
@@ -537,4 +636,16 @@ TEST_CASE("the text component is registered for reflection") {
     TextLabel label;
     REQUIRE(line_height->setter(&label, reflect::Value{2.5}));
     CHECK(label.line_height == doctest::Approx(2.5f));
+
+    // The width limit is authored too, so a saved label keeps its truncation.
+    const reflect::Property* max_width = nullptr;
+    for (const auto& property : desc->properties) {
+        if (property.name == "max_width") {
+            max_width = &property;
+            CHECK(property.value_kind == reflect::ValueKind::Float);
+        }
+    }
+    REQUIRE(max_width != nullptr);
+    REQUIRE(max_width->setter(&label, reflect::Value{4.0}));
+    CHECK(label.max_width == doctest::Approx(4.0f));
 }
