@@ -36,6 +36,8 @@ void build_sample_scene(Scene& scene) {
     auto* camera = camera_node->add_component<Camera2D>();
     camera->zoom = 1.5f;
     camera->primary = true;
+    camera->bounds_min = Vec2{-64.0f, -32.0f};
+    camera->bounds_size = Vec2{640.0f, 320.0f};
     camera_node->transform().position = Vec3{32.0f, 48.0f, 0.0f};
 
     Node* sprite_node = scene.create_node("Hero");
@@ -87,6 +89,8 @@ TEST_CASE("a scene round-trips through JSON without losing structure") {
     const auto* camera = camera_node->get_component<Camera2D>();
     REQUIRE(camera != nullptr);
     CHECK(camera->zoom == doctest::Approx(1.5f));
+    CHECK(camera->bounds_min.x == doctest::Approx(-64.0f));
+    CHECK(camera->bounds_size.y == doctest::Approx(320.0f));
 }
 
 TEST_CASE("an audio source's distance model and rolloff round-trip") {

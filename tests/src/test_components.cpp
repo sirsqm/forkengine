@@ -135,6 +135,49 @@ TEST_CASE("a camera builds a view-projection matrix centred on its node") {
     CHECK(right_edge.x == doctest::Approx(1.0f).epsilon(1e-4));
 }
 
+TEST_CASE("a bounded camera keeps its visible box inside the bounds") {
+    Scene scene;
+    Node* node = scene.create_node("Camera");
+    auto* camera = node->add_component<Camera2D>();
+
+    // An 800x600 view at zoom 1 spans 400 world units each way, so a target
+    // outside a 1000x1000 level would show the void beyond its edge.
+    constexpr f32 kHalfWidth = 400.0f;
+    constexpr f32 kHalfHeight = 300.0f;
+    camera->bounds_min = Vec2{0.0f, 0.0f};
+    camera->bounds_size = Vec2{1000.0f, 1000.0f};
+
+    const auto centre_of = [](const Mat4& view_projection) {
+        return Vec2{-view_projection.m[12] * kHalfWidth, -view_projection.m[13] * kHalfHeight};
+    };
+
+    node->transform().position = Vec3{-500.0f, 5000.0f, 0.0f};
+    const Vec2 clamped = centre_of(camera->view_projection(800, 600));
+    CHECK(clamped.x - kHalfWidth >= doctest::Approx(0.0f).epsilon(1e-4));
+    CHECK(clamped.x + kHalfWidth <= doctest::Approx(1000.0f).epsilon(1e-4));
+    CHECK(clamped.y - kHalfHeight >= doctest::Approx(0.0f).epsilon(1e-4));
+    CHECK(clamped.y + kHalfHeight <= doctest::Approx(1000.0f).epsilon(1e-4));
+
+    // A target already inside the bounds is untouched.
+    node->transform().position = Vec3{500.0f, 400.0f, 0.0f};
+    const Vec2 inside = centre_of(camera->view_projection(800, 600));
+    CHECK(inside.x == doctest::Approx(500.0f).epsilon(1e-4));
+    CHECK(inside.y == doctest::Approx(400.0f).epsilon(1e-4));
+
+    // Unset bounds leave the same out-of-bounds target alone.
+    camera->bounds_size = Vec2{};
+    node->transform().position = Vec3{-500.0f, 5000.0f, 0.0f};
+    const Vec2 unbounded = centre_of(camera->view_projection(800, 600));
+    CHECK(unbounded.x == doctest::Approx(-500.0f).epsilon(1e-4));
+    CHECK(unbounded.y == doctest::Approx(5000.0f).epsilon(1e-4));
+
+    // A visible box larger than the bounds cannot fit; it centres on them.
+    camera->bounds_size = Vec2{100.0f, 100.0f};
+    const Vec2 oversized = centre_of(camera->view_projection(800, 600));
+    CHECK(oversized.x == doctest::Approx(50.0f).epsilon(1e-4));
+    CHECK(oversized.y == doctest::Approx(50.0f).epsilon(1e-4));
+}
+
 TEST_CASE("a snapping camera lands its view translation on whole pixels") {
     Scene scene;
     Node* node = scene.create_node("Camera");

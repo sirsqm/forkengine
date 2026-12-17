@@ -22,6 +22,18 @@ f32 clamp_zoom(f32 value, f32 min_zoom, f32 max_zoom) noexcept {
     return value;
 }
 
+// Keeps a half-extent-wide visible span inside [min, min + size]. A span wider
+// than the bounds cannot fit at all, so it is centred on them rather than
+// pinned to one edge, which would show everything on one side.
+f32 clamp_to_bounds(f32 centre, f32 half_extent, f32 min, f32 size) noexcept {
+    const f32 lower = min + half_extent;
+    const f32 upper = min + size - half_extent;
+    if (lower > upper) {
+        return min + size * 0.5f;
+    }
+    return std::clamp(centre, lower, upper);
+}
+
 } // namespace
 
 f32 Camera2D::clamped_zoom() const noexcept {
@@ -106,7 +118,16 @@ Mat4 Camera2D::view_projection(u32 viewport_width, u32 viewport_height) const no
     // be seen as motion rather than rounded away.
     const Vec2 shake = shake_offset();
 
-    const Mat4 view = Mat4::translation(Vec3{-(snapped.x + shake.x), -(snapped.y + shake.y), 0.0f});
+    // Keep the whole visible box inside the authored bounds. This is applied
+    // last so the clamp wins over both the snap and the shake at an edge: a
+    // view that is half a pixel outside the level would still show the void.
+    Vec2 view_centre{snapped.x + shake.x, snapped.y + shake.y};
+    if (bounds_size.x > 0.0f && bounds_size.y > 0.0f) {
+        view_centre.x = clamp_to_bounds(view_centre.x, half_width, bounds_min.x, bounds_size.x);
+        view_centre.y = clamp_to_bounds(view_centre.y, half_height, bounds_min.y, bounds_size.y);
+    }
+
+    const Mat4 view = Mat4::translation(Vec3{-view_centre.x, -view_centre.y, 0.0f});
     const Mat4 projection = Mat4::orthographic(-half_width, half_width, -half_height, half_height, -1.0f, 1.0f);
     return projection * view;
 }

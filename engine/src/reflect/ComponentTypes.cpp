@@ -69,6 +69,10 @@ void register_camera2d(Registry& registry) {
         make_scalar<Camera2D, f32>("reference_width", &Camera2D::reference_width, ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_scalar<Camera2D, f32>("reference_height", &Camera2D::reference_height, ValueKind::Float, &defaults));
+    desc.properties.push_back(
+        make_vector_group<Camera2D, Vec2>("bounds_min", &Camera2D::bounds_min, "Vec2", {"x", "y"}));
+    desc.properties.push_back(
+        make_vector_group<Camera2D, Vec2>("bounds_size", &Camera2D::bounds_size, "Vec2", {"x", "y"}));
     desc.properties.push_back(with_color(
         make_float_group("clear_color", "Vec4", {"r", "g", "b", "a"},
                          {float_getter<Camera2D>(&Camera2D::clear_r), float_getter<Camera2D>(&Camera2D::clear_g),

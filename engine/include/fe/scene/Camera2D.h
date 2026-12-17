@@ -53,6 +53,16 @@ public:
     f32 reference_width = 0.0f;
     f32 reference_height = 0.0f;
 
+    // World-space rectangle the camera's visible box is kept inside. When both
+    // `bounds_size` components are greater than zero, the view translation is
+    // clamped so the visible box does not leave the rectangle, which stops a
+    // follower at a level's edge from showing the empty space beyond it. A
+    // visible box larger than the bounds is centred on them instead, because it
+    // cannot fit. Zero, the default, disables the clamp and leaves the view
+    // untouched.
+    Vec2 bounds_min;
+    Vec2 bounds_size;
+
     // Background colour the renderer clears to when this is the active camera.
     f32 clear_r = 0.10f;
     f32 clear_g = 0.10f;
