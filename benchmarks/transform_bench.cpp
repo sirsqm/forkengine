@@ -1,7 +1,7 @@
 // Copyright (c) 2026 sqm
 // SPDX-License-Identifier: MIT
-#include "fe/scene/Scene.h"
 #include "fe/scene/Node.h"
+#include "fe/scene/Scene.h"
 
 #include <chrono>
 #include <cstdio>
@@ -22,6 +22,7 @@ int main() {
             checksum += node->world_matrix().at(0, 3);
         }
         const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start);
-        std::printf("depth=%d queries=%d ms=%.3f checksum=%.1f\n", depth, queries, elapsed.count(), checksum);
+        std::printf("depth=%d queries=%d ms=%.3f checksum=%.1f\n", depth, queries, elapsed.count(),
+                    static_cast<double>(checksum));
     }
 }
