@@ -1,0 +1,37 @@
+name: Windows editor download
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  editor:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DFE_BUILD_EDITOR=ON -DFE_WARNINGS_AS_ERRORS=ON
+      - name: Build release editor
+        run: cmake --build build --config Release --parallel
+      - name: Stage editor and demo
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          cmake --install build --config Release --prefix install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item install/bin/fork_editor_shell.exe package/
+          Get-ChildItem install/bin -Filter *.dll | Copy-Item -Destination package/
+          Copy-Item examples/demo_project package/ -Recurse
+          Set-Content package/Launch.bat '@echo off', 'cd /d "%~dp0"', 'fork_editor_shell.exe --project demo_project', 'pause' -Encoding ascii
+          & ./package/fork_editor_shell.exe --project package/demo_project --headless
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fork-engine-windows-editor
+          path: package/
+          if-no-files-found: error

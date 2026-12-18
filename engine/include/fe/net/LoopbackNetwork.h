@@ -8,6 +8,7 @@
 #include "fe/net/Message.h"
 #include "fe/net/Transport.h"
 
+#include <deque>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -73,7 +74,7 @@ private:
 
     DeliveryFn server_handler_;
     std::unordered_map<Uuid, Client> clients_;
-    std::vector<Message> server_inbox_;
+    std::deque<Message> server_inbox_;
     bool flushing_ = false;
 };
 

@@ -73,9 +73,7 @@ public:
     // script built from the new code.
     //
     // Returns an Error if the module is not loaded or the new image cannot be
-    // loaded. On a load failure the module is dropped — its behaviours are
-    // unregistered — and the nodes it scripted are left unscripted rather than
-    // holding instances of dead code.
+    // loaded. On a load or validation failure the existing module and scripts remain active.
     [[nodiscard]] Error reload_module(ScriptHost& host, std::string_view module_id,
                                       std::string_view new_image_path = {});
 
@@ -147,6 +145,8 @@ private:
     // the image (ADR-0067): a change is reported only after the write time has
     // held for the requested number of polls.
     struct Module {
+        // Destroy the image before removing its temporary shadow file.
+        std::shared_ptr<std::string> shadow;
         DynamicLibrary image;
         std::vector<std::string> behaviours;
         u64 reload_stamp = 0;
@@ -166,7 +166,7 @@ private:
     // Opens the image, checks the ABI, and calls the entry point, which registers
     // its behaviours directly into registry_. The caller diffs registry_.names()
     // around the call to learn which behaviours were added.
-    [[nodiscard]] Error open_module(std::string_view image_path, Module& out);
+    [[nodiscard]] Error open_module(std::string_view image_path, Module& out, ScriptRegistry& registry);
 
     // Re-attaches a script to every node in `to_rebind` whose behaviour is now
     // provided, building the instance from the freshly loaded code.

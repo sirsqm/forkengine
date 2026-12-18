@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 
 # Metrics that are gated. Each entry is (label, key). Everything else in the
@@ -93,7 +94,7 @@ def main() -> int:
 
     print(f"scene: {current.get('scene', '?')}  baseline scene: {baseline.get('scene', '?')}")
     if baseline.get("scene") != current.get("scene"):
-        print("warning: scene names differ; comparing anyway")
+        raise SystemExit("error: benchmark scenes differ")
 
     failures = []
     print(f"{'metric':<16}{'baseline p50':>14}{'current p50':>14}{'delta':>12}   verdict")
@@ -101,13 +102,15 @@ def main() -> int:
         base_entry = base_metrics.get(label)
         cur_entry = cur_metrics.get(label)
         if base_entry is None or cur_entry is None:
-            print(f"{label:<16}{'—':>14}{'—':>14}{'—':>12}   missing (skipped)")
-            continue
+            raise SystemExit(f"error: missing required metric: {label}")
 
         base_value = float(base_entry[key])
         cur_value = float(cur_entry[key])
 
-        if base_value < args.floor_ms:
+        if not math.isfinite(base_value) or not math.isfinite(cur_value) or base_value < 0 or cur_value < 0:
+            raise SystemExit(f"error: invalid metric value: {label}")
+
+        if base_value < args.floor_ms or base_value == 0:
             verdict = f"below floor ({args.floor_ms} ms), skipped"
             delta_text = "n/a"
         else:

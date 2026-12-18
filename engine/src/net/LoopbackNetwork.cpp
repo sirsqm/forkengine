@@ -45,7 +45,7 @@ void LoopbackNetwork::flush() {
     flushing_ = true;
     while (!server_inbox_.empty()) {
         Message message = std::move(server_inbox_.front());
-        server_inbox_.erase(server_inbox_.begin());
+        server_inbox_.pop_front();
         if (server_handler_) {
             server_handler_(message);
         }

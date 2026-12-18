@@ -7,19 +7,13 @@ The [strategy](STRATEGY.md) is the *why*; the [roadmap](ROADMAP.md) is the
 *sequence* of capabilities; this file is the *front line* — the concrete work,
 in order, that moves the engine toward a shipped game.
 
-**How the automation reads it:** it takes the first item whose `slug` does not
-appear in an `fe-task:` commit subject and does exactly that. When the queue is
-empty the automation makes no changes and exits.
-
-**State is derived from history, never stored here.** An item is done when an
-`fe-task:` commit subject names its slug. That is the only place the state lives,
-so this file never needs a "done" marker that can drift from the tree.
+**How the automation reads it:** Run node tools/next_shipping_task.cjs to
+print the first unfinished slug. Completion is recorded explicitly in
+docs/shipping-completed.txt after the acceptance criteria pass. A partial
+implementation stays in the queue until its acceptance criteria are met.
 
 **Goal of the queue:** a 2D game built in Fork Engine runs in a browser, then on
 phones, then as a downloadable desktop build, and is then a game worth playing.
-Web is first because it is the cheapest target to verify (no store review, no
-device matrix) and it forces the sandboxed-filesystem and non-desktop-graphics
-paths early ([ADR-0071](adr/0071-web-first-2d-shipping-path.md)).
 
 ## How an item is worked
 
@@ -30,8 +24,7 @@ paths early ([ADR-0071](adr/0071-web-first-2d-shipping-path.md)).
 - If an item is too large for one run, land a coherent tested first step and end
   the commit body with a `Remaining:` line naming what is left.
 - Do not reorder or skip items. Take the first unfinished one.
-- An item is finished when its slug appears in an `fe-task:` subject; that is
-  the queue's state, derived from history, and it is never stored twice.
+- Add the slug to docs/shipping-completed.txt only after the acceptance test passes.
 
 ## Phases at a glance
 

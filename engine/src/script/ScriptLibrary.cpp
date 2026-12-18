@@ -6,6 +6,8 @@
 #include "fe/scene/Node.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 namespace fe {
@@ -49,7 +51,7 @@ Error ScriptLibrary::load_module(std::string_view path) {
     }
 
     Module module;
-    Error error = open_module(resolved, module);
+    Error error = open_module(resolved, module, registry_);
     if (error) {
         return error;
     }
@@ -78,19 +80,49 @@ Error ScriptLibrary::reload_module(ScriptHost& host, std::string_view module_id,
     // rebuild-in-place case); otherwise the new code is at the given path.
     const std::string image_path = new_image_path.empty() ? resolved_id : resolve_module_path(new_image_path);
 
-    // Step 1: find every node this module scripted, and destroy its script while
-    // the old code is still loaded. detach_script runs the script's detach()
-    // inside the image, so no instance may outlive the image below. The library's
-    // own binding record is the source of truth (not Script::name(), which is a
-    // human-facing label), and the node pointer is captured before detaching,
-    // which removes the host's binding.
+    // Stage registrations independently while the old image and scripts remain live.
+    // The registry must be destroyed before the image that owns its factories.
+    Module module;
+    ScriptRegistry staged;
+    std::string load_path = image_path;
+    if (new_image_path.empty()) {
+        // A distinct filename makes the OS loader map the rebuilt image even
+        // while the previous image is still live.
+        const std::string extension = fs::extension(image_path);
+        load_path = image_path + "." + Uuid::generate().to_string() + extension;
+        Error copy_error = fs::copy_file(image_path, load_path);
+        if (copy_error) {
+            return copy_error;
+        }
+        module.shadow = std::shared_ptr<std::string>(new std::string(load_path), [](std::string* path) {
+            std::error_code ignored;
+            const auto* bytes = reinterpret_cast<const char8_t*>(path->data());
+            std::filesystem::remove(std::filesystem::path(std::u8string(bytes, path->size())), ignored);
+            delete path;
+        });
+    }
+    Error error = open_module(load_path, module, staged);
+    if (error) {
+        return error;
+    }
+    for (const std::string& name : module.behaviours) {
+        if (registry_.contains(name) &&
+            std::find(old_behaviours.begin(), old_behaviours.end(), name) == old_behaviours.end()) {
+            return Error("script module reload conflicts with behaviour: " + name);
+        }
+    }
+    for (const Binding& binding : bindings_) {
+        if (std::find(old_behaviours.begin(), old_behaviours.end(), binding.behaviour) != old_behaviours.end() &&
+            host.has_script(binding.node_id) && !staged.contains(binding.behaviour)) {
+            return Error("script module reload is missing behaviour: " + binding.behaviour);
+        }
+    }
+
     std::vector<Binding> to_rebind;
     for (const Binding& binding : bindings_) {
-        if (std::find(old_behaviours.begin(), old_behaviours.end(), binding.behaviour) == old_behaviours.end()) {
-            continue; // provided by a different module; leave it alone
-        }
-        if (!host.has_script(binding.node_id)) {
-            continue; // already detached elsewhere
+        if (std::find(old_behaviours.begin(), old_behaviours.end(), binding.behaviour) == old_behaviours.end() ||
+            !host.has_script(binding.node_id)) {
+            continue;
         }
         Node* node = host.node(binding.node_id);
         host.detach_script(binding.node_id);
@@ -98,30 +130,15 @@ Error ScriptLibrary::reload_module(ScriptHost& host, std::string_view module_id,
             to_rebind.push_back(Binding{binding.node_id, binding.behaviour, node});
         }
     }
-
-    // Step 2: forget the old behaviours and unload the image. Nothing from it is
-    // live any more.
     for (const std::string& behaviour : old_behaviours) {
         registry_.remove_script(behaviour);
     }
     it->second.image.unload();
     modules_.erase(it);
-
-    // Step 3: load the new image and register its behaviours.
-    Module module;
-    Error error = open_module(image_path, module);
-    if (error) {
-        // The module is dropped: its behaviours are unregistered and the nodes it
-        // scripted stay unscripted. A fresh script cannot be built for a behaviour
-        // that no longer exists, so rebinding is deliberately skipped.
-        for (const Binding& binding : to_rebind) {
-            FE_LOG_ERROR("script module '%s' failed to reload; node %s left unscripted: %s", resolved_id.c_str(),
-                         binding.node_id.to_string().c_str(), error.message().c_str());
-        }
-        return error;
+    for (const std::string& name : module.behaviours) {
+        registry_.register_desc(*staged.find(name));
     }
-    // Record the new image's write time, so a second rebuild is detected rather
-    // than reported against the old stamp.
+    staged = ScriptRegistry{};
     module.reload_stamp = fs::last_write_time_ns(image_path);
     modules_.emplace(resolved_id, std::move(module));
 
@@ -247,7 +264,7 @@ bool ScriptLibrary::detach(ScriptHost& host, const Uuid& node_id) {
     return host.detach_script(node_id);
 }
 
-Error ScriptLibrary::open_module(std::string_view path, Module& out) {
+Error ScriptLibrary::open_module(std::string_view path, Module& out, ScriptRegistry& registry) {
     Result<DynamicLibrary> loaded = DynamicLibrary::load(path);
     if (!loaded) {
         return loaded.error();
@@ -277,9 +294,9 @@ Error ScriptLibrary::open_module(std::string_view path, Module& out) {
 
     // The entry point registers directly into registry_. Diff the names around
     // the call so the module records exactly the behaviours it added.
-    const std::vector<std::string> before = registry_.names();
-    const u32 registered = entry(registry_);
-    const std::vector<std::string> after = registry_.names();
+    const std::vector<std::string> before = registry.names();
+    const u32 registered = entry(registry);
+    const std::vector<std::string> after = registry.names();
     for (const std::string& name : after) {
         if (std::find(before.begin(), before.end(), name) == before.end()) {
             out.behaviours.push_back(name);

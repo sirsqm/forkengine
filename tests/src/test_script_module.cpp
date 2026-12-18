@@ -259,7 +259,7 @@ TEST_CASE("detaching forgets the binding so a reload does not resurrect it") {
     CHECK_FALSE(host.has_script(a->id()));
 }
 
-TEST_CASE("a failed reload drops the module and leaves nodes unscripted") {
+TEST_CASE("a failed reload preserves the running module") {
     ScriptLibrary library;
     REQUIRE(library.load_module(kModuleAPath).ok());
 
@@ -268,14 +268,13 @@ TEST_CASE("a failed reload drops the module and leaves nodes unscripted") {
     ScriptHost host;
     REQUIRE(library.attach(host, *node, "SpinBehaviour").ok());
 
-    // Reload to an image that does not exist: the module is dropped, its
-    // behaviour unregistered, and the node left unscripted rather than holding
-    // instances of code that is gone.
+    // A missing replacement must leave the running script active.
     const Error error = library.reload_module(host, kModuleAPath, "missing_replacement_image");
     CHECK_FALSE(error.ok());
-    CHECK(library.module_count() == 0);
-    CHECK_FALSE(library.registry().contains("SpinBehaviour"));
-    CHECK(host.script_count() == 0);
+    CHECK(library.module_count() == 1);
+    CHECK(library.registry().contains("SpinBehaviour"));
+    CHECK(host.script_count() == 1);
+    CHECK(host.has_script(node->id()));
 }
 
 // The shipped shape of M7: a scene *document* records a behaviour by name, and

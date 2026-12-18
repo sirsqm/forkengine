@@ -12,3 +12,9 @@ set_target_properties(fork_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BI
 # gate would compare. The gate itself is a separate, deliberate step: see
 # benchmarks/check_regression.py and .github/workflows/ci.yml.
 add_test(NAME benchmark_smoke COMMAND fork_bench --scene mixed --frames 30 --warmup 5)
+
+# Measure repeated world-matrix queries across different hierarchy depths.
+add_executable(fork_transform_bench transform_bench.cpp)
+target_link_libraries(fork_transform_bench PRIVATE FE::engine fe_warnings)
+target_compile_features(fork_transform_bench PRIVATE cxx_std_20)
+set_target_properties(fork_transform_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
