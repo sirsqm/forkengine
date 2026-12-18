@@ -64,8 +64,14 @@ enum class FileRequest {
     SaveSceneAs,
     // Re-read the current scene from disk, discarding in-memory edits.
     ReloadScene,
+    RecoverScene,
     // Browse for a project file to open.
     OpenProject,
+    SavePrefab,
+    InstantiatePrefab,
+    BuildAndRun,
+    OpenListedScene,
+    NewTemplateProject,
     // Close the editor, after a confirmation when there are unsaved changes.
     Quit,
     // The user answered the "discard unsaved changes?" prompt affirmatively; the
@@ -171,6 +177,14 @@ public:
     // Saves the current scene to `path` (or to the current path when `path` is
     // empty). On success `scene_path()` becomes the saved path.
     [[nodiscard]] Error save_scene(std::string_view path);
+    [[nodiscard]] std::string recovery_path() const;
+    [[nodiscard]] Error autosave();
+    [[nodiscard]] Error recover_scene(ResourceManager* resources = nullptr);
+    [[nodiscard]] Error import_asset(std::string_view source, std::string_view folder = {});
+    [[nodiscard]] Error create_asset_folder(std::string_view folder);
+    [[nodiscard]] Error relink_asset(std::string_view id, std::string_view relative_path);
+    [[nodiscard]] const std::string& asset_folder() const noexcept { return asset_folder_; }
+    void set_asset_folder(std::string folder) { asset_folder_ = std::move(folder); }
 
     // Rebuilds the hierarchy view model from the current scene. Called after a
     // load or a structural change.
@@ -256,6 +270,21 @@ public:
     // take_file_request() in the same frame. Requests that need a file dialog or
     // a confirmation are the host's to resolve, not the menu's, so the menu stays
     // a pure emitter of intent.
+    void request_template(std::string name, std::string destination) {
+        template_name_ = std::move(name);
+        template_destination_ = std::move(destination);
+        request_file(FileRequest::NewTemplateProject);
+    }
+    [[nodiscard]] const std::string& template_name() const { return template_name_; }
+    [[nodiscard]] const std::string& template_destination() const { return template_destination_; }
+    void request_scene_path(std::string path) {
+        requested_scene_ = std::move(path);
+        request_file(FileRequest::OpenListedScene);
+    }
+    [[nodiscard]] const std::string& requested_scene() const noexcept { return requested_scene_; }
+    [[nodiscard]] Error save_selected_prefab(std::string_view path);
+    [[nodiscard]] Error instantiate_prefab(std::string_view path);
+
     void request_file(FileRequest request) noexcept { file_request_ = request; }
 
     [[nodiscard]] FileRequest file_request() const noexcept { return file_request_; }
@@ -322,6 +351,8 @@ public:
     // when there is nothing to undo/redo. Both are refused while play is
     // running, because play shows a copy and an edit to the hidden authored
     // scene would be invisible.
+    bool duplicate_selection();
+    bool delete_selection();
     bool undo();
     bool redo();
 
@@ -402,8 +433,12 @@ private:
     ProjectSettings project_;
     std::string project_path_;
     std::string project_root_;
+    std::string asset_folder_;
     ResourceManager* resources_ = nullptr;
     PlayRequest play_request_ = PlayRequest::None;
+    std::string requested_scene_;
+    std::string template_name_;
+    std::string template_destination_;
     FileRequest file_request_ = FileRequest::None;
     bool confirming_ = false;
     std::string confirm_message_;

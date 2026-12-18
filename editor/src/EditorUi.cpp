@@ -1,6 +1,7 @@
 // Copyright (c) 2026 sqm
 // SPDX-License-Identifier: MIT
 #include "fe/editor/EditorUi.h"
+#include "fe/core/FileSystem.h"
 
 #include "fe/core/Assert.h"
 #include "fe/core/Log.h"
@@ -16,6 +17,7 @@
 #include "backends/imgui_impl_opengl3.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "misc/cpp/imgui_stdlib.h"
 
 #include <GLFW/glfw3.h>
 
@@ -423,13 +425,25 @@ void EditorUi::draw_toolbar(EditorContext& context) {
     ImGui::SameLine();
     ImGui::TextDisabled("|");
 
+    bool new_template_popup = false;
     if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("Recover autosave", nullptr, false,
+                            !context.recovery_path().empty() && fs::exists(context.recovery_path()))) {
+            context.request_file(FileRequest::RecoverScene);
+        }
+        if (ImGui::MenuItem("New project from template..."))
+            new_template_popup = true;
         if (ImGui::MenuItem("New Scene", "Ctrl+N")) {
             context.request_file(FileRequest::NewScene);
         }
         if (ImGui::MenuItem("Open Scene...", "Ctrl+O")) {
             context.request_file(FileRequest::OpenScene);
         }
+        if (ImGui::MenuItem("Save selection as prefab...", nullptr, false,
+                            context.hierarchy().has_selection() && !context.play().is_playing()))
+            context.request_file(FileRequest::SavePrefab);
+        if (ImGui::MenuItem("Instantiate prefab...", nullptr, false, !context.play().is_playing()))
+            context.request_file(FileRequest::InstantiatePrefab);
         ImGui::Separator();
         // Save is enabled whenever there is a document; it either writes to the
         // known path or the host opens the dialog for a new one.
@@ -450,6 +464,52 @@ void EditorUi::draw_toolbar(EditorContext& context) {
         ImGui::Separator();
         if (ImGui::MenuItem("Quit", "Ctrl+Q")) {
             context.request_file(FileRequest::Quit);
+        }
+        ImGui::EndMenu();
+    }
+
+    if (new_template_popup)
+        ImGui::OpenPopup("New project from template");
+    // The destination is a new directory. Creation happens between frames.
+    if (ImGui::BeginPopupModal("New project from template", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        static int selected = 0;
+        static std::string destination;
+        ImGui::Combo("Template", &selected,
+                     "2D Platformer\0"
+                     "3D First Person\0");
+        ImGui::InputText("New project directory", &destination);
+        if (ImGui::Button("Create") && !destination.empty()) {
+            context.request_template(selected == 0 ? "platformer2d" : "firstperson3d", destination);
+            destination.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    if (ImGui::BeginMenu("Project")) {
+        const auto& project = context.project();
+        if (ImGui::MenuItem("Build & Run", nullptr, false,
+                            !context.project_path().empty() && !context.play().is_playing()))
+            context.request_file(FileRequest::BuildAndRun);
+        if (ImGui::MenuItem("Register current scene", nullptr, false,
+                            !project.directory().empty() && !context.scene_path().empty())) {
+            context.project().add_scene(fs::relative_to(project.directory(), context.scene_path()));
+            if (Error error = context.save_project({}); error)
+                FE_LOG_ERROR("Save project: %s", error.message().c_str());
+        }
+        if (ImGui::MenuItem("Set current scene as startup", nullptr, false,
+                            !project.directory().empty() && !context.scene_path().empty())) {
+            context.project().set_startup_scene(fs::relative_to(project.directory(), context.scene_path()));
+            context.project().add_scene(context.project().startup_scene());
+            if (Error error = context.save_project({}); error)
+                FE_LOG_ERROR("Save project: %s", error.message().c_str());
+        }
+        for (const auto& scene : project.scenes()) {
+            if (ImGui::MenuItem(scene.c_str()))
+                context.request_scene_path(fs::join(project.directory(), scene));
         }
         ImGui::EndMenu();
     }
@@ -509,6 +569,10 @@ void EditorUi::draw_toolbar(EditorContext& context) {
     const ImGuiIO& io = ImGui::GetIO();
     if (!io.WantTextInput && !context.play().is_playing()) {
         const bool ctrl = io.KeyCtrl;
+        if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false))
+            context.duplicate_selection();
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !ctrl)
+            context.delete_selection();
         if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
             if (io.KeyShift) {
                 context.redo();

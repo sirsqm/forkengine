@@ -99,8 +99,8 @@ Error ScriptBinding::finish(Scene& scene) {
         // authored values rather than the defaults.
         const ScriptDesc* desc = registry_->find(item.behaviour);
         if (desc != nullptr && !desc->properties.empty()) {
-            if (Error error = serialization::apply_properties(desc->properties, script.get(), item.properties, nullptr,
-                                                              serialization::scene::kFormatVersion);
+            if (Error error = serialization::apply_properties(desc->properties, script.get(), item.properties,
+                                                              resources_, serialization::scene::kFormatVersion);
                 error) {
                 return error;
             }

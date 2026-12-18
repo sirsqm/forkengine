@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -15,6 +16,11 @@ namespace {
 using json = nlohmann::json;
 
 } // namespace
+
+void ProjectSettings::add_scene(std::string path) {
+    if (!path.empty() && std::find(scenes_.begin(), scenes_.end(), path) == scenes_.end())
+        scenes_.push_back(std::move(path));
+}
 
 std::string ProjectSettings::resolved_asset_root() const {
     if (asset_root_.empty()) {
@@ -49,6 +55,9 @@ Result<std::string> ProjectSettings::to_json() const {
     if (!startup_scene_.empty()) {
         document["startup_scene"] = fs::relative_to(directory_, resolved_startup_scene());
     }
+    if (!bindings_.empty())
+        document["bindings"] = bindings_;
+    document["scenes"] = scenes_;
     return document.dump(2);
 }
 
@@ -80,6 +89,16 @@ Error ProjectSettings::from_json(std::string_view text, std::string directory, P
     // sets it to "" genuinely means "no assets".
     parsed.asset_root_ = document.value("asset_root", std::string{"assets"});
     parsed.startup_scene_ = document.value("startup_scene", std::string{});
+    parsed.bindings_ = document.value("bindings", std::string{});
+    if (document.contains("scenes")) {
+        if (!document["scenes"].is_array())
+            return Error("project scenes must be an array");
+        for (const auto& scene : document["scenes"]) {
+            if (!scene.is_string())
+                return Error("project scene paths must be strings");
+            parsed.add_scene(scene.get<std::string>());
+        }
+    }
     parsed.directory_ = std::move(directory);
 
     out = std::move(parsed);

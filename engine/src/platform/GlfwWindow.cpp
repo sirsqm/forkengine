@@ -392,6 +392,12 @@ Result<std::unique_ptr<Window>> GlfwWindow::create(const WindowDesc& desc) {
     glfwSetMouseButtonCallback(handle, &mouse_button_callback);
     glfwSetCursorPosCallback(handle, &cursor_position_callback);
     glfwSetScrollCallback(handle, &scroll_callback);
+    glfwSetDropCallback(handle, [](GLFWwindow* window_handle, int count, const char** paths) {
+        if (Window* target_window = window_from(window_handle); target_window != nullptr) {
+            for (int i = 0; i < count; ++i)
+                target_window->note_file_drop(paths[i]);
+        }
+    });
 
     glfwMakeContextCurrent(handle);
     glfwSwapInterval(desc.vsync ? 1 : 0);

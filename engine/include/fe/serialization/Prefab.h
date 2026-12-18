@@ -74,7 +74,8 @@ public:
     // Gameplay scripts bound to the prefab are not carried into the instance
     // yet; a prefab captures and instantiates the node subtree and its
     // components. See docs/adr/0133-prefab-instancing.md.
-    [[nodiscard]] Result<Node*> instantiate(Scene& scene, ResourceManager* resources = nullptr);
+    [[nodiscard]] Result<Node*> instantiate(Scene& scene, ResourceManager* resources = nullptr,
+                                            ScriptBinding* scripts = nullptr);
 
 private:
     std::string name_;

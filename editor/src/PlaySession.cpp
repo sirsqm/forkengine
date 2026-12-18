@@ -5,18 +5,27 @@
 #include "fe/audio/AudioBackend.h"
 #include "fe/audio/AudioSource.h"
 #include "fe/audio/AudioSystem.h"
+#include "fe/core/FileSystem.h"
 #include "fe/core/Log.h"
+#include "fe/editor/ScriptCatalog.h"
+#include "fe/editor/ScriptCopy.h"
 #include "fe/nav/NavigationSystem2D.h"
 #include "fe/nav/NavigationSystem3D.h"
 #include "fe/physics2d/Physics2DSystem.h"
 #include "fe/physics3d/Physics3DSystem.h"
+#include "fe/player/BuiltinBehaviours.h"
 #include "fe/reflect/Registry.h"
 #include "fe/renderer2d/Renderer2D.h"
+#include "fe/renderer3d/Renderer3D.h"
+#include "fe/runtime/Application.h"
 #include "fe/runtime/AudioListenerSystem.h"
 #include "fe/scene/Camera2D.h"
 #include "fe/scene/Sprite2D.h"
 #include "fe/scene/Tilemap.h"
 #include "fe/scene3d/MeshRenderer3D.h"
+#include "fe/script/SceneLoader.h"
+#include "fe/script/ScriptSystem.h"
+#include "fe/systems/Camera2DFollowSystem.h"
 #include "fe/systems/SpriteAnimationSystem.h"
 #include "fe/systems/TilemapAnimationSystem.h"
 #include "fe/vfx/ParticleSystem.h"
@@ -26,8 +35,16 @@
 
 namespace fe::editor {
 
-PlaySession::PlaySession() = default;
-PlaySession::~PlaySession() = default;
+PlaySession::PlaySession() {
+    player::declare_builtin_actions(actions_);
+}
+void PlaySession::reset_actions() {
+    actions_ = ActionMap{};
+    player::declare_builtin_actions(actions_);
+}
+PlaySession::~PlaySession() {
+    stop();
+}
 
 void PlaySession::enable_audio(Engine& engine) {
     if (audio_enabled_) {
@@ -104,6 +121,10 @@ void PlaySession::register_default_systems() {
     }
     if (schedule_.find("NavigationSystem3D") == nullptr) {
         schedule_.add_system<nav::NavigationSystem3D>();
+    }
+
+    if (schedule_.find("Camera2DFollowSystem") == nullptr) {
+        schedule_.add_system<Camera2DFollowSystem>();
     }
 
     // Particles run after the motion systems, so an emitter on a moving node
@@ -241,7 +262,8 @@ void PlaySession::copy_components_of(const Node& source_node, Node& destination_
     }
 }
 
-void PlaySession::copy_scene(const Scene& authored_scene, Scene& out) const {
+void PlaySession::copy_scene(const Scene& authored_scene, Scene& out,
+                             std::unordered_map<Uuid, Uuid>* identities) const {
     last_copy_warning_.clear();
     out.clear();
     out.set_name(authored_scene.name());
@@ -279,6 +301,9 @@ void PlaySession::copy_scene(const Scene& authored_scene, Scene& out) const {
         }
     }
 
+    if (identities != nullptr)
+        *identities = ids;
+
     // Traverse inactive nodes as well. Scene::for_each_node intentionally skips
     // them, but their references must remain valid if activated during play.
     std::vector<Node*> nodes;
@@ -299,12 +324,40 @@ void PlaySession::copy_scene(const Scene& authored_scene, Scene& out) const {
     }
 }
 
-Error PlaySession::start(const Scene& authored_scene) {
+Error PlaySession::start(const Scene& authored_scene, const ScriptCatalog* scripts, ResourceManager* resources,
+                         std::string scene_base) {
     if (state_ == State::Playing) {
         return Error("PlaySession::start called while already playing");
     }
 
-    copy_scene(authored_scene, play_scene_);
+    catalog_ = scripts;
+    resources_ = resources;
+    scene_base_ = std::move(scene_base);
+    static_cast<void>(transitions_.take());
+    std::unordered_map<Uuid, Uuid> identities;
+    copy_scene(authored_scene, play_scene_, &identities);
+    if (scripts != nullptr) {
+        for (const auto& binding : scripts->host().bindings()) {
+            const auto found = identities.find(binding.node_id);
+            if (found == identities.end() || binding.script == nullptr)
+                continue;
+            Node* node = play_scene_.find_node(found->second);
+            auto copy = copy_script(*binding.script, scripts->registry(), identities, resources);
+            if (node == nullptr || copy == nullptr) {
+                play_scripts_.clear();
+                play_scene_.clear();
+                return Error("Could not construct play script");
+            }
+            if (Error error = play_scripts_.attach_script(*node, std::move(copy)); error) {
+                play_scripts_.clear();
+                play_scene_.clear();
+                return error;
+            }
+        }
+    }
+    if (schedule_.find("ScriptSystem") == nullptr) {
+        schedule_.add_system<ScriptSystem>(play_scripts_);
+    }
     if (!last_copy_warning_.empty()) {
         FE_LOG_WARN("play-in-editor: component type '%s' has no factory and was not copied into the play scene",
                     last_copy_warning_.c_str());
@@ -318,7 +371,9 @@ Error PlaySession::start(const Scene& authored_scene) {
     last_sprite_count_ = 0;
     play_time_ = 0.0;
     state_ = State::Playing;
-    FE_LOG_INFO("play-in-editor: started (%zu nodes, %zu roots)", play_scene_.node_count(), play_scene_.root_count());
+    FE_LOG_INFO("play-in-editor: started (%llu nodes, %llu roots)",
+                static_cast<unsigned long long>(play_scene_.node_count()),
+                static_cast<unsigned long long>(play_scene_.root_count()));
     return Error::none();
 }
 
@@ -326,7 +381,19 @@ Error PlaySession::advance(const FrameContext& context) {
     if (state_ != State::Playing) {
         return Error("PlaySession::advance called while not playing");
     }
-    schedule_.update(context, play_scene_);
+    FrameContext frame = context;
+    frame.scene_transition = &transitions_;
+    schedule_.update(frame, play_scene_);
+    const std::string path = transitions_.take();
+    if (!path.empty()) {
+        if (catalog_ == nullptr)
+            return Error("scene transition requires a script catalog");
+        const std::string resolved =
+            scene_base_.empty() || fs::is_absolute(path) ? path : fs::normalize(fs::join(scene_base_, path));
+        if (Error error = script::replace_scene(resolved, play_scene_, play_scripts_, catalog_->registry(), resources_);
+            error)
+            return error;
+    }
     return Error::none();
 }
 
@@ -347,6 +414,12 @@ Result<usize> PlaySession::tick(Engine& engine) {
     frame.delta_time = engine.delta_time();
     frame.elapsed_time = engine.elapsed_time();
     frame.resources = &engine.resources();
+    frame.input = &engine.input();
+    frame.viewport = Vec2{static_cast<f32>(engine.window().framebuffer_width()),
+                          static_cast<f32>(engine.window().framebuffer_height())};
+    frame.user_data = &engine.user_data();
+    actions_.update(engine.input(), frame.viewport);
+    frame.actions = &actions_;
     if (Error error = advance(frame); error) {
         return error;
     }
@@ -356,12 +429,12 @@ Result<usize> PlaySession::tick(Engine& engine) {
 
     // Mirror the runtime's clear policy: the active camera decides the clear
     // colour, via the renderer's own camera selection so the two never diverge.
-    rhi::ClearColor clear{};
-    if (const Camera2D* camera = renderer2d::Renderer2D::find_active_camera(play_scene_); camera != nullptr) {
-        clear = rhi::ClearColor{camera->clear_r, camera->clear_g, camera->clear_b, camera->clear_a};
+    engine.device().begin_frame(width, height, Application::scene_clear_color(play_scene_));
+    auto world = engine.renderer_3d().render(engine.device(), play_scene_, width, height);
+    if (!world) {
+        last_sprite_count_ = 0;
+        return world.error();
     }
-
-    engine.device().begin_frame(width, height, clear);
     auto result = engine.renderer_2d().render(engine.device(), play_scene_, width, height);
 
     if (!result) {
@@ -379,6 +452,9 @@ void PlaySession::stop() {
         return;
     }
 
+    play_scripts_.clear();
+    if (audio_system_)
+        audio_system_->clear_voices();
     play_scene_.clear();
     state_ = State::Stopped;
     frames_played_ = 0;

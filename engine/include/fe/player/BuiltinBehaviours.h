@@ -105,6 +105,35 @@ void register_builtin_behaviours(ScriptRegistry& registry);
 // Exposed as concrete types (not only as registry entries) so a test can drive
 // one directly, without a scene file, and assert what it does to a node.
 
+// A physics-driven 2D platform character. The body must have a box collider
+// and gravity enabled.
+class PlatformerController2D final : public Script {
+public:
+    [[nodiscard]] std::string_view name() const noexcept override { return "PlatformerController2D"; }
+    [[nodiscard]] Error update(const FrameContext& context) override;
+    f32 speed = 5.0f;
+    f32 jump_speed = 8.0f;
+    f32 coyote_time = 0.1f;
+    f32 jump_buffer = 0.1f;
+    f32 respawn_y = -15.0f;
+
+private:
+    Vec3 spawn_{};
+    bool initialized_ = false;
+    f32 grace_ = 0.0f;
+    f32 buffer_ = 0.0f;
+};
+
+// Requests a scene when a named node enters the portal radius.
+class ScenePortal final : public Script {
+public:
+    [[nodiscard]] std::string_view name() const noexcept override { return "ScenePortal"; }
+    [[nodiscard]] Error update(const FrameContext& context) override;
+    std::string target_scene;
+    std::string actor = "Player";
+    f32 radius = 1.0f;
+};
+
 // A first-person camera controller.
 //
 // Movement is relative to where the camera is looking, so "forward" is always
@@ -146,6 +175,9 @@ public:
     f32 look_speed = 2.2f;           // radians per second for action-driven look
     f32 mouse_sensitivity = 0.0025f; // radians per pixel of drag
     bool enable_mouse_look = true;
+    // Drive a fixed-rotation rigid body for a walking first-person camera.
+    bool walking = false;
+    f32 jump_speed = 5.0f;
 
     // The accumulated orientation, in radians. Positive pitch looks up; positive
     // yaw turns left (the engine's Y rotation), so looking right decreases yaw.

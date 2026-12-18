@@ -1,6 +1,15 @@
 // Copyright (c) 2026 sqm
 // SPDX-License-Identifier: MIT
 #include "fe/editor/EditorContext.h"
+#include "fe/core/FileSystem.h"
+#include "fe/editor/DuplicateCommand.h"
+#include "fe/editor/ScriptCopy.h"
+#include "fe/player/ActionBindings.h"
+#include "fe/script/ScriptBinding.h"
+#include "fe/serialization/Prefab.h"
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
 
 #include "fe/audio/AudioSource.h"
 #include "fe/core/Log.h"
@@ -210,6 +219,8 @@ EditorContext::EditorContext() {
 }
 
 EditorContext::~EditorContext() {
+    play_.stop();
+    scripts_.clear();
     // Remove exactly the sink this context installed, so a test that installs
     // its own capture sink and then destroys a context does not lose it.
     if (log_sink_ != nullptr) {
@@ -241,10 +252,10 @@ void EditorContext::register_default_component_factories() {
 }
 
 Error EditorContext::new_scene(ResourceManager* resources) {
+    play_.stop();
     ++document_revision_;
-    scene_.clear();
-    // The previous document's scripts are bound to nodes that no longer exist.
     scripts_.clear();
+    scene_.clear();
     scene_.set_name("Untitled");
     scene_path_.clear();
     // A new document has no history: undo must not reach back across documents.
@@ -285,24 +296,25 @@ Error EditorContext::new_scene(ResourceManager* resources) {
     child_sprite->size = Vec2{48.0f, 48.0f};
 
     refresh_hierarchy();
-    FE_LOG_INFO("editor: new scene with %zu nodes", scene_.node_count());
+    FE_LOG_INFO("editor: new scene with %llu nodes", static_cast<unsigned long long>(scene_.node_count()));
     return Error::none();
 }
 
 Error EditorContext::load_scene(std::string_view path, ResourceManager* resources) {
-    // The document's current scripts are bound to the nodes about to be
-    // replaced, so drop them first; the reader repopulates the catalog from the
-    // file. (The binding's own reset() clears the host again during the read.)
-    scripts_.clear();
-
-    // Load into a scratch scene so a malformed file cannot leave the document
-    // half-replaced.
+    if (!resources)
+        resources = resources_;
+    // Load both the scene and its bindings into scratch storage. A failed
+    // parse leaves the current document and its scripts intact.
     Scene loaded;
-    script::ScriptBinding binding(scripts_.host(), scripts_.registry());
+    ScriptHost loaded_scripts;
+    script::ScriptBinding binding(loaded_scripts, scripts_.registry(), resources);
     if (Error error = serialization::scene::load(path, loaded, resources, &binding); error) {
+        loaded_scripts.clear();
         return error;
     }
-
+    play_.stop();
+    scripts_.clear();
+    scripts_.host().swap(loaded_scripts);
     scene_.clear();
     // Move the fully formed scene into the document. There is no Scene move
     // constructor, so rebuild it by detaching and reattaching the roots, which
@@ -326,7 +338,8 @@ Error EditorContext::load_scene(std::string_view path, ResourceManager* resource
     // to rebind them on a hot reload (ADR-0066).
     scripts_.adopt_bindings();
     refresh_hierarchy();
-    FE_LOG_INFO("editor: loaded '%s' (%zu nodes)", scene_path_.c_str(), scene_.node_count());
+    FE_LOG_INFO("editor: loaded '%s' (%llu nodes)", scene_path_.c_str(),
+                static_cast<unsigned long long>(scene_.node_count()));
     return Error::none();
 }
 
@@ -343,6 +356,176 @@ std::vector<std::string> EditorContext::poll_script_modules(u32 settle_polls) {
     return reloaded;
 }
 
+namespace {
+namespace disk = std::filesystem;
+
+// Restrict browser operations to descendants of the asset root, including
+// paths passing through existing symbolic links.
+bool asset_location(const std::string& root, std::string_view relative, disk::path& out) {
+    if (root.empty())
+        return false;
+    const disk::path part{relative};
+    if (part.is_absolute() || part.has_root_name())
+        return false;
+    std::error_code ec;
+    const auto base = disk::weakly_canonical(root, ec);
+    if (ec)
+        return false;
+    out = disk::weakly_canonical(base / part, ec);
+    if (ec)
+        return false;
+    const auto rel = out.lexically_relative(base);
+    return !rel.empty() && *rel.begin() != ".." && !rel.is_absolute();
+}
+
+std::string asset_scheme(const disk::path& path) {
+    std::string ext = path.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".gif")
+        return "tex";
+    if (ext == ".obj")
+        return "obj";
+    if (ext == ".gltf" || ext == ".glb")
+        return "gltf";
+    if (ext == ".wav")
+        return "wav";
+    if (ext == ".ttf" || ext == ".otf")
+        return "font";
+    return {};
+}
+} // namespace
+
+Error EditorContext::create_asset_folder(std::string_view folder) {
+    if (resources_ == nullptr)
+        return Error("No resource manager");
+    disk::path target;
+    if (folder.empty() || !asset_location(resources_->assets().root(), folder, target))
+        return Error("Invalid asset folder");
+    std::error_code ec;
+    disk::create_directories(target, ec);
+    return ec ? Error("Cannot create asset folder: " + ec.message()) : Error::none();
+}
+
+Error EditorContext::import_asset(std::string_view source, std::string_view folder) {
+    if (resources_ == nullptr)
+        return Error("No resource manager");
+    const disk::path input{source};
+    const std::string scheme = asset_scheme(input);
+    if (scheme.empty())
+        return Error("Unsupported asset type: " + input.extension().string());
+    const auto relative = disk::path(folder) / input.filename();
+    disk::path target;
+    if (!asset_location(resources_->assets().root(), relative.generic_string(), target))
+        return Error("Invalid asset destination");
+    std::error_code ec;
+    if (!disk::is_regular_file(input, ec))
+        return Error("Source is not a file");
+    ec.clear();
+    const bool same = disk::equivalent(input, target, ec);
+    ec.clear();
+    if (!same) {
+        if (disk::exists(target, ec))
+            return Error("Asset already exists: " + target.string());
+        ec.clear();
+        disk::create_directories(target.parent_path(), ec);
+        if (ec)
+            return Error("Cannot create asset folder: " + ec.message());
+        disk::copy_file(input, target, disk::copy_options::none, ec);
+        if (ec)
+            return Error("Cannot import asset: " + ec.message());
+    }
+    auto imported = resources_->assets().import(relative.generic_string(), scheme);
+    return imported ? Error::none() : imported.error();
+}
+
+Error EditorContext::relink_asset(std::string_view id, std::string_view relative_path) {
+    if (resources_ == nullptr)
+        return Error("No resource manager");
+    AssetId parsed;
+    if (!AssetId::try_parse(std::string(id), parsed) || parsed.is_nil())
+        return Error("Invalid asset GUID");
+    if (resources_->assets().find(parsed) != nullptr)
+        return Error("Asset GUID is already present");
+    disk::path target;
+    if (!asset_location(resources_->assets().root(), relative_path, target))
+        return Error("Invalid asset path");
+    std::error_code ec;
+    if (!disk::is_regular_file(target, ec))
+        return Error("Asset file does not exist");
+    const std::string scheme = asset_scheme(target);
+    if (scheme.empty())
+        return Error("Unsupported asset type");
+    const std::string sidecar = target.string() + ".meta";
+    if (disk::exists(sidecar, ec))
+        return Error("Destination already has asset metadata");
+    AssetMeta meta;
+    meta.id = parsed;
+    meta.source = std::string(relative_path);
+    meta.scheme = scheme;
+    if (scheme == "tex")
+        meta.settings = ImportSettings::texture_defaults();
+    if (Error error = write_asset_meta(sidecar, meta); error)
+        return error;
+    resources_->assets().rescan();
+    return Error::none();
+}
+
+std::string EditorContext::recovery_path() const {
+    if (!scene_path_.empty())
+        return scene_path_ + ".recovery";
+    if (!project_root_.empty())
+        return fs::join(project_root_, ".fork-untitled.recovery");
+    std::error_code ec;
+    const auto temp = std::filesystem::temp_directory_path(ec);
+    return ec ? std::string{} : (temp / "forkengine-untitled.recovery").string();
+}
+
+Error EditorContext::autosave() {
+    const std::string path = recovery_path();
+    if (!dirty_ || !is_editable() || path.empty())
+        return Error::none();
+    const std::string temporary = path + ".tmp";
+    script::ScriptBinding binding(scripts_.host(), scripts_.registry());
+    if (Error error = serialization::scene::save(scene_, temporary, resources_, &binding); error)
+        return error;
+    std::error_code ec;
+    // Keep the previous recovery until the replacement has been written.
+    const std::string backup = path + ".bak";
+    std::filesystem::remove(backup, ec);
+    ec.clear();
+    const bool existed = std::filesystem::exists(path, ec);
+    ec.clear();
+    if (existed) {
+        std::filesystem::rename(path, backup, ec);
+        if (ec)
+            return Error("Cannot preserve recovery file: " + ec.message());
+    }
+    std::filesystem::rename(temporary, path, ec);
+    if (ec) {
+        const std::string message = ec.message();
+        if (existed) {
+            ec.clear();
+            std::filesystem::rename(backup, path, ec);
+        }
+        return Error("Cannot install recovery file: " + message);
+    }
+    std::filesystem::remove(backup, ec);
+    return Error::none();
+}
+
+Error EditorContext::recover_scene(ResourceManager* resources) {
+    const std::string path = recovery_path();
+    if (path.empty())
+        return Error("No recovery location for this document");
+    const std::string original = scene_path_;
+    if (Error error = load_scene(path, resources); error)
+        return error;
+    scene_path_ = original;
+    dirty_ = true;
+    return Error::none();
+}
+
 Error EditorContext::save_scene(std::string_view path) {
     const std::string target = path.empty() ? scene_path_ : std::string(path);
     if (target.empty()) {
@@ -354,7 +537,15 @@ Error EditorContext::save_scene(std::string_view path) {
     if (Error error = serialization::scene::save(scene_, target, nullptr, &binding); error) {
         return error;
     }
+    const std::string previous_recovery = recovery_path();
     scene_path_ = target;
+    std::error_code ec;
+    if (!previous_recovery.empty())
+        std::filesystem::remove(previous_recovery, ec);
+    if (recovery_path() != previous_recovery) {
+        ec.clear();
+        std::filesystem::remove(recovery_path(), ec);
+    }
     // The file now matches the document, so there is nothing unsaved.
     dirty_ = false;
     FE_LOG_INFO("editor: saved '%s'", scene_path_.c_str());
@@ -378,13 +569,13 @@ bool EditorContext::execute(std::unique_ptr<Command> command) {
     if (!is_editable() || command == nullptr) {
         return false;
     }
+    const bool hierarchy_changed = command->affects_hierarchy();
     if (!commands_.execute(scene_, std::move(command))) {
         return false;
     }
-    // Structural commands change the tree, and property commands can change a
-    // node's name, so the hierarchy is rebuilt unconditionally: it is cheap and
-    // the alternative is a stale panel.
-    refresh_hierarchy();
+    // Transform and property edits leave hierarchy rows valid.
+    if (hierarchy_changed)
+        refresh_hierarchy();
     // Any edit through the stack leaves the file stale, so the document is
     // unsaved from here until the next save or load.
     dirty_ = true;
@@ -413,13 +604,157 @@ bool EditorContext::edit_script_resource(const Uuid& node_id, const std::string&
     return execute(std::make_unique<OperationCommand>(std::move(op), resources(), &scripts_));
 }
 
+Error EditorContext::save_selected_prefab(std::string_view path) {
+    const Node* node = hierarchy_.selected_node();
+    if (!node)
+        return Error("Select a node to save as a prefab");
+    script::ScriptBinding binding(scripts_.host(), scripts_.registry(), resources_);
+    auto prefab = serialization::Prefab::capture(node->name(), *node, resources_, &binding);
+    if (!prefab)
+        return prefab.error();
+    return fs::write_text_file(path, prefab.value().document());
+}
+
+namespace {
+class InstantiatePrefabCommand final : public Command {
+public:
+    InstantiatePrefabCommand(std::string document, ScriptCatalog& scripts, ResourceManager* resources)
+        : document_(std::move(document)), scripts_(scripts), resources_(resources) {}
+    void execute(Scene& scene) override {
+        if (detached_) {
+            Node* root = scene.add_root(std::move(detached_));
+            for (auto& [id, script] : bindings_) {
+                if (Node* node = scene.find_node(id); node && script)
+                    if (Error error = scripts_.host().attach_script(*node, std::move(script)); error)
+                        FE_LOG_ERROR("Restore prefab script: %s", error.message().c_str());
+            }
+            id_ = root->id();
+            scripts_.adopt_bindings();
+            return;
+        }
+        ScriptHost temporary;
+        script::ScriptBinding binding(temporary, scripts_.registry(), resources_);
+        auto prefab = serialization::Prefab::from_document("Prefab", document_);
+        auto instance = prefab.instantiate(scene, resources_, &binding);
+        if (!instance) {
+            temporary.clear();
+            FE_LOG_ERROR("Instantiate prefab: %s", instance.error().message().c_str());
+            return;
+        }
+        id_ = instance.value()->id();
+        const std::unordered_map<Uuid, Uuid> identities;
+        for (const auto& entry : temporary.bindings()) {
+            Node* node = scene.find_node(entry.node_id);
+            if (!node || !entry.script)
+                continue;
+            auto copy = copy_script(*entry.script, scripts_.registry(), identities, resources_);
+            if (copy)
+                if (Error error = scripts_.host().attach_script(*node, std::move(copy)); error)
+                    FE_LOG_ERROR("Attach prefab script: %s", error.message().c_str());
+        }
+        temporary.clear();
+        scripts_.adopt_bindings();
+    }
+    void undo(Scene& scene) override {
+        Node* root = scene.find_node(id_);
+        if (!root)
+            return;
+        bindings_.clear();
+        std::vector<Node*> nodes{root};
+        for (usize i = 0; i < nodes.size(); ++i)
+            for (const auto& child : nodes[i]->children())
+                nodes.push_back(child.get());
+        const std::unordered_map<Uuid, Uuid> identities;
+        for (Node* node : nodes) {
+            if (const Script* original = scripts_.script(node->id())) {
+                auto copy = copy_script(*original, scripts_.registry(), identities, resources_);
+                if (copy)
+                    bindings_.emplace_back(node->id(), std::move(copy));
+            }
+        }
+        for (Node* node : nodes)
+            scripts_.detach(node->id());
+        detached_ = scene.remove_root(root);
+    }
+    std::string_view label() const noexcept override { return "Instantiate prefab"; }
+
+private:
+    std::string document_;
+    ScriptCatalog& scripts_;
+    ResourceManager* resources_;
+    Uuid id_;
+    std::unique_ptr<Node> detached_;
+    std::vector<std::pair<Uuid, std::unique_ptr<Script>>> bindings_;
+};
+} // namespace
+
+Error EditorContext::instantiate_prefab(std::string_view path) {
+    auto text = fs::read_text_file(path);
+    if (!text)
+        return text.error();
+    if (!is_editable())
+        return Error("Stop play mode before instantiating a prefab");
+    return execute(std::make_unique<InstantiatePrefabCommand>(std::move(text.value()), scripts_, resources_))
+               ? Error::none()
+               : Error("Could not instantiate prefab");
+}
+
+bool EditorContext::duplicate_selection() {
+    if (!is_editable())
+        return false;
+    auto group = std::make_unique<CommandGroup>("Duplicate selection");
+    std::vector<DuplicateCommand*> copies;
+    for (const Uuid& id : hierarchy_.selected_ids()) {
+        Node* node = scene_.find_node(id);
+        if (!node)
+            continue;
+        bool nested = false;
+        for (Node* parent = node->parent(); parent; parent = parent->parent())
+            nested = nested || hierarchy_.is_selected(*parent);
+        if (nested)
+            continue;
+        auto command = std::make_unique<DuplicateCommand>(id, scripts_, resources_);
+        copies.push_back(command.get());
+        group->add(std::move(command));
+    }
+    if (group->empty() || !execute(std::move(group)))
+        return false;
+    hierarchy_.clear_selection();
+    for (auto* copy : copies) {
+        if (Node* node = scene_.find_node(copy->result_id()); node)
+            hierarchy_.toggle_selection(node);
+    }
+    refresh_hierarchy();
+    return true;
+}
+
+bool EditorContext::delete_selection() {
+    if (!is_editable())
+        return false;
+    auto group = std::make_unique<CommandGroup>("Delete selection");
+    for (const Uuid& id : hierarchy_.selected_ids()) {
+        Node* node = scene_.find_node(id);
+        if (!node)
+            continue;
+        bool nested = false;
+        for (Node* parent = node->parent(); parent; parent = parent->parent())
+            nested = nested || hierarchy_.is_selected(*parent);
+        if (nested)
+            continue;
+        group->add(std::make_unique<DeleteScriptedNodeCommand>(id, scripts_, resources_));
+    }
+    return !group->empty() && execute(std::move(group));
+}
+
 bool EditorContext::undo() {
     if (!can_undo()) {
         return false;
     }
+    const bool hierarchy_changed = commands_.undo_affects_hierarchy();
     const bool undone = commands_.undo(scene_);
     if (undone) {
-        refresh_hierarchy();
+        if (hierarchy_changed)
+            refresh_hierarchy();
         // Undoing an edit also diverges from the file (unless the undo returns
         // to the saved state, which the editor does not track: conservative is
         // the safe direction here).
@@ -432,9 +767,11 @@ bool EditorContext::redo() {
     if (!can_redo()) {
         return false;
     }
+    const bool hierarchy_changed = commands_.redo_affects_hierarchy();
     const bool redone = commands_.redo(scene_);
     if (redone) {
-        refresh_hierarchy();
+        if (hierarchy_changed)
+            refresh_hierarchy();
         dirty_ = true;
     }
     return redone;
@@ -457,12 +794,26 @@ Error EditorContext::load_project(std::string_view path, ResourceManager* resour
         return settings.error();
     }
 
+    std::optional<player::ActionBindings> bindings;
+    if (!settings.value().bindings().empty()) {
+        const auto& bindings_path = settings.value().bindings();
+        const std::string resolved =
+            fs::is_absolute(bindings_path) ? bindings_path : fs::join(settings.value().directory(), bindings_path);
+        auto loaded = player::ActionBindings::load(resolved);
+        if (!loaded)
+            return loaded.error();
+        bindings = std::move(loaded.value());
+    }
+
     // Adopt the settings only once they have parsed, so a bad file leaves the
     // current project untouched. Then point the asset root at the database: this
     // rescans it, which is what makes the browser and GUID references see the
     // project immediately. A project with no asset root leaves the database
     // empty, which is the "assets live elsewhere / not yet imported" state.
     project_ = std::move(settings.value());
+    play_.reset_actions();
+    if (bindings)
+        bindings->apply(play_.actions());
     project_path_ = std::string(path);
     set_project_root(project_.resolved_asset_root(), resources);
     // Path-keyed references in a scene ("tex:assets/hero.png") are written

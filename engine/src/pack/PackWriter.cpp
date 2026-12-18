@@ -56,22 +56,24 @@ Result<PackFile> PackWriter::build(const AssetDatabase& assets, std::string_view
         }
     }
 
-    // The startup scene, under the key the runtime will ask for. It has no guid:
-    // it is not an imported asset, it is the entry point.
-    auto scene_bytes = fs::read_binary_file(startup_scene_path);
-    if (!scene_bytes) {
-        return scene_bytes.error();
-    }
-    if (const PackEntry* existing = pack.find_path(scene_key)) {
-        // The scene usually lives outside the asset root, but it may live inside
-        // it, in which case the tree scan already packed it under this key. That
-        // is the same file, not a collision; only different bytes are an error.
-        if (existing->data != scene_bytes.value()) {
-            return Error("pack: scene key '" + std::string(scene_key) + "' collides with an asset path");
+    auto add_scene = [&pack](std::string_view path, std::string_view key) -> Error {
+        auto bytes = fs::read_binary_file(path);
+        if (!bytes)
+            return bytes.error();
+        if (const PackEntry* existing = pack.find_path(key)) {
+            if (existing->data != bytes.value())
+                return Error("pack: scene key '" + std::string(key) + "' collides with an asset path");
+        } else {
+            pack.add_file(std::string(key), std::string{}, Uuid{}, std::move(bytes.value()));
         }
-        return pack;
+        return Error::none();
+    };
+    if (Error error = add_scene(startup_scene_path, scene_key); error)
+        return error;
+    for (const auto& [key, path] : options.scenes) {
+        if (Error error = add_scene(path, key); error)
+            return error;
     }
-    pack.add_file(std::string(scene_key), std::string{}, Uuid{}, std::move(scene_bytes.value()));
 
     return pack;
 }

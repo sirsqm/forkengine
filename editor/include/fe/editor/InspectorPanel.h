@@ -5,6 +5,7 @@
 #include "fe/editor/Panel.h"
 
 #include <string>
+#include <unordered_map>
 
 namespace fe::editor {
 
@@ -42,6 +43,7 @@ public:
     struct TextFields {
         std::string scalar_label;
         std::string scalar_text;
+        std::unordered_map<unsigned int, std::string> references;
         std::string multiline_label;
         std::string multiline_text;
     };

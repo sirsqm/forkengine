@@ -55,6 +55,8 @@ public:
 
     // --- Selection ---------------------------------------------------------
     void select(Node* node) noexcept;
+    void toggle_selection(Node* node) noexcept;
+    [[nodiscard]] const std::unordered_set<Uuid>& selected_ids() const noexcept { return selected_ids_; }
     void clear_selection() noexcept;
     [[nodiscard]] bool is_selected(const Node& node) const noexcept;
     [[nodiscard]] const Uuid& selected_id() const noexcept { return selected_id_; }
@@ -86,6 +88,7 @@ private:
     // recording. This keeps a freshly loaded scene fully visible.
     std::unordered_set<Uuid> collapsed_;
     std::string filter_;
+    std::unordered_set<Uuid> selected_ids_;
     Uuid selected_id_{};
     Node* selected_node_ = nullptr;
 };

@@ -16,6 +16,15 @@ void ConsolePanel::draw(EditorContext& context) {
         const LogBuffer& log = context.log_buffer();
         view_model_.poll(log);
         view_model_.poll(context.scripts().host().diagnostics());
+        if (context.play().is_playing()) {
+            const auto failures = context.play().script_diagnostics().snapshot();
+            if (!failures.empty() &&
+                ImGui::CollapsingHeader("Play mode script errors", ImGuiTreeNodeFlags_DefaultOpen)) {
+                for (const auto& failure : failures)
+                    ImGui::TextColored(ImVec4(1, 0.4f, 0.3f, 1), "%s on %s: %s", failure.behaviour.c_str(),
+                                       failure.node_name.c_str(), failure.message.c_str());
+            }
+        }
 
         if (ImGui::Button("Clear")) {
             view_model_.clear();

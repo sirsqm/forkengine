@@ -58,6 +58,19 @@ public:
     void undo(Scene& scene) override;
 
     [[nodiscard]] std::string_view label() const noexcept override;
+    [[nodiscard]] bool affects_hierarchy() const noexcept override {
+        using K = serialization::OperationKind;
+        switch (operation_.kind) {
+        case K::SetProperty:
+        case K::SetResource:
+        case K::SetScriptProperty:
+        case K::SetScriptResource:
+        case K::SetTransform:
+            return false;
+        default:
+            return true;
+        }
+    }
 
     [[nodiscard]] std::string coalesce_key() const override;
     [[nodiscard]] bool merge_with(const Command& newer) override;

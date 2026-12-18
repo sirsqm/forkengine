@@ -215,6 +215,12 @@ public:
 
     // Clears the cumulative diagnostics (mixed_frames and peak_max).
     void reset_statistics() noexcept;
+    // Release voices and streams when a play world is discarded.
+    void clear_voices() noexcept {
+        entries_.clear();
+        mix_buffer_.clear();
+        last_peak_ = 0.0f;
+    }
 
 private:
     // A voice plus the source it was created from, so the system can match them

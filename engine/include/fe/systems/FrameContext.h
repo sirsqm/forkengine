@@ -13,6 +13,7 @@ class ResourceManager;
 class FrameArena;
 class JobSystem;
 class UserData;
+class SceneTransition;
 
 // What a system is told about the frame it is running in.
 //
@@ -89,6 +90,9 @@ struct FrameContext {
     // application id -- so a system treats a successful write as "saved for this
     // run" and never assumes a reload will see it (ADR-0096).
     UserData* user_data = nullptr;
+
+    // Deferred scene changes are applied after the current update completes.
+    SceneTransition* scene_transition = nullptr;
 };
 
 } // namespace fe

@@ -52,7 +52,7 @@ Error Application::initialize() {
     // existed. One allocation for the whole run, not one per frame (ADR-0051).
     if (frame_arena_bytes_ > 0) {
         frame_arena_ = std::make_unique<FrameArena>(frame_arena_bytes_);
-        FE_LOG_INFO("frame arena: %zu bytes", frame_arena_bytes_);
+        FE_LOG_INFO("frame arena: %llu bytes", static_cast<unsigned long long>(frame_arena_bytes_));
     }
 
     // Create the run's job system. With worker_count_ == 0 it is single-threaded
@@ -171,6 +171,7 @@ bool Application::step_frame() {
             // The store a game saves to, so a gameplay system saves through the same
             // seam the engine owns rather than reaching for the engine (ADR-0096).
             frame.user_data = &engine_.user_data();
+            frame.scene_transition = &transitions_;
             // The render target's size, so a screen-space UI lays out against the same
             // viewport the renderer draws with (ADR-0084). Zero when the window has no
             // surface, which a UI system reads as "nothing to lay out".

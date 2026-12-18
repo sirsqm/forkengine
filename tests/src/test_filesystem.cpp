@@ -184,7 +184,9 @@ TEST_CASE("copy_file copies bytes and carries the executable bit") {
 
     // Make the source executable, then copy it: a copied runtime must stay one,
     // which is what an export step that copies the player depends on.
+#ifndef _WIN32
     std::filesystem::permissions(source, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);
+#endif
 
     const std::string destination = dir.file("out/runtime");
     REQUIRE_FALSE(fs::copy_file(source, destination));
@@ -193,8 +195,10 @@ TEST_CASE("copy_file copies bytes and carries the executable bit") {
     REQUIRE(bytes);
     CHECK(std::string(bytes.value().begin(), bytes.value().end()) == "ELF-ish");
 
+#ifndef _WIN32
     const auto perms = std::filesystem::status(destination).permissions();
     CHECK((perms & std::filesystem::perms::owner_exec) != std::filesystem::perms::none);
+#endif
 
     // A missing source is an error, not an empty destination.
     CHECK(fs::copy_file(dir.file("absent"), dir.file("out/absent")));

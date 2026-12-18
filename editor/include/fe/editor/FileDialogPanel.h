@@ -37,6 +37,8 @@ public:
         OpenScene,
         SaveScene,
         OpenProject,
+        SavePrefab,
+        InstantiatePrefab,
     };
 
     FileDialogPanel() = default;
@@ -51,6 +53,8 @@ public:
     void open_save_scene(std::string start_directory, std::string start_name);
     // Opens the dialog to open a project file, starting in `start_directory`.
     void open_project(std::string start_directory);
+    void save_prefab(std::string directory, std::string name);
+    void open_prefab(std::string directory);
 
     [[nodiscard]] bool is_open() const noexcept { return model_.is_open(); }
 

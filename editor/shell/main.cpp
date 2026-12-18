@@ -45,6 +45,8 @@ struct Options {
     fe::LogLevel log_level = fe::LogLevel::Info;
     fe::u32 max_frames = 0;
     bool headless = false;
+    std::string capture_path;
+    std::string select_node;
     // The editor caches imports so a re-import of an unchanged asset (a scene
     // reload, a restart) is a read instead of a re-decode. It is on by default
     // when a project is open, rooted at "<project>/.fork/cache". --no-cache
@@ -93,6 +95,10 @@ struct Options {
             options.scene_to_open = argv[++i];
         } else if (arg == "--module" && i + 1 < argc) {
             options.modules.emplace_back(argv[++i]);
+        } else if (arg == "--capture" && i + 1 < argc) {
+            options.capture_path = argv[++i];
+        } else if (arg == "--select" && i + 1 < argc) {
+            options.select_node = argv[++i];
         } else if (arg == "--frames" && i + 1 < argc) {
             options.max_frames = static_cast<fe::u32>(std::strtoul(argv[++i], nullptr, 10));
         } else if (arg == "--headless") {
@@ -172,6 +178,8 @@ int main(int argc, char** argv) {
     config.scene_to_open = options.scene_to_open;
     config.modules = options.modules;
     config.max_frames = options.max_frames;
+    config.capture_path = options.capture_path;
+    config.select_node = options.select_node;
     config.theme = options.theme;
     config.density = options.density;
 

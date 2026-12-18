@@ -3,6 +3,9 @@
 #include "fe/player/BuiltinBehaviours.h"
 
 #include "fe/core/Math.h"
+#include "fe/physics2d/Collider2D.h"
+#include "fe/physics2d/Physics2DQueries.h"
+#include "fe/physics2d/RigidBody2D.h"
 #include "fe/physics3d/Collider3D.h"
 #include "fe/physics3d/Physics3DQueries.h"
 #include "fe/physics3d/RigidBody3D.h"
@@ -12,6 +15,7 @@
 #include "fe/scene/Node.h"
 #include "fe/scene/Scene.h"
 #include "fe/systems/FrameContext.h"
+#include "fe/systems/SceneTransition.h"
 
 #include <algorithm>
 #include <cmath>
@@ -190,7 +194,101 @@ void declare_builtin_actions(ActionMap& map) {
     map.bind_touch_region(jump, 0.75f, 0.75f, 1.0f, 1.0f);
 }
 
+Error PlatformerController2D::update(const FrameContext& context) {
+    Node* player = node();
+    if (player == nullptr || player->scene() == nullptr)
+        return Error::none();
+    auto* body = player->get_component<physics2d::RigidBody2D>();
+    const auto* collider = player->get_component<physics2d::Collider2D>();
+    if (body == nullptr || collider == nullptr)
+        return Error("PlatformerController2D requires a rigid body and collider");
+    auto& transform = player->transform();
+    if (!initialized_) {
+        spawn_ = transform.position;
+        initialized_ = true;
+    }
+    if (transform.position.y < respawn_y) {
+        transform.position = spawn_;
+        body->velocity = {};
+        grace_ = buffer_ = 0.0f;
+    }
+    const f32 dt = std::max(0.0f, context.delta_time);
+    const f32 half_height =
+        collider->shape == physics2d::ShapeType::Circle ? collider->radius : collider->half_extent.y;
+    std::vector<physics2d::OverlapHit> hits;
+    physics2d::overlap_box(*player->scene(), Vec2{transform.position.x, transform.position.y - half_height - 0.03f},
+                           Vec2{0.25f, 0.05f}, hits);
+    bool grounded = false;
+    for (const auto& hit : hits) {
+        if (hit.node != nullptr && hit.node != player) {
+            const auto* other = hit.node->get_component<physics2d::Collider2D>();
+            if (other != nullptr && !other->is_trigger)
+                grounded = true;
+        }
+    }
+    grace_ = grounded && body->velocity.y <= 0.1f ? std::max(0.0f, coyote_time) : std::max(0.0f, grace_ - dt);
+    buffer_ = std::max(0.0f, buffer_ - dt);
+    if (context.actions != nullptr) {
+        const auto* actions_map = context.actions;
+        body->velocity.x = speed * axis(held(context, actions_map->find(actions::kMoveLeft)),
+                                        held(context, actions_map->find(actions::kMoveRight)));
+        if (actions_map->was_pressed(actions_map->find(actions::kJump))) {
+            buffer_ = std::max(0.001f, jump_buffer);
+        }
+    } else {
+        body->velocity.x = 0.0f;
+    }
+    if (buffer_ > 0.0f && body->velocity.y <= 0.1f && (grounded || grace_ > 0.0f)) {
+        body->velocity.y = jump_speed;
+        buffer_ = grace_ = 0.0f;
+    }
+    return Error::none();
+}
+
+Error ScenePortal::update(const FrameContext& context) {
+    if (node() == nullptr || node()->scene() == nullptr || context.scene_transition == nullptr ||
+        target_scene.empty() || radius <= 0.0f)
+        return Error::none();
+    const Node* player = node()->scene()->find_node_by_name(actor);
+    if (player == nullptr)
+        return Error::none();
+    const Vec3 delta = player->transform().position - node()->transform().position;
+    if (delta.length() <= radius)
+        context.scene_transition->request(target_scene);
+    return Error::none();
+}
+
 void register_builtin_behaviours(ScriptRegistry& registry) {
+    {
+        PlatformerController2D defaults;
+        ScriptDesc desc;
+        desc.name = "PlatformerController2D";
+        desc.factory = [] { return std::unique_ptr<Script>(new PlatformerController2D()); };
+        desc.properties.push_back(reflect::make_scalar<PlatformerController2D, f32>(
+            "speed", &PlatformerController2D::speed, reflect::ValueKind::Float, &defaults));
+        desc.properties.push_back(reflect::make_scalar<PlatformerController2D, f32>(
+            "jump_speed", &PlatformerController2D::jump_speed, reflect::ValueKind::Float, &defaults));
+        desc.properties.push_back(reflect::make_scalar<PlatformerController2D, f32>(
+            "coyote_time", &PlatformerController2D::coyote_time, reflect::ValueKind::Float, &defaults));
+        desc.properties.push_back(reflect::make_scalar<PlatformerController2D, f32>(
+            "jump_buffer", &PlatformerController2D::jump_buffer, reflect::ValueKind::Float, &defaults));
+        desc.properties.push_back(reflect::make_scalar<PlatformerController2D, f32>(
+            "respawn_y", &PlatformerController2D::respawn_y, reflect::ValueKind::Float, &defaults));
+        registry.register_desc(std::move(desc));
+    }
+    {
+        ScenePortal defaults;
+        ScriptDesc desc;
+        desc.name = "ScenePortal";
+        desc.factory = [] { return std::unique_ptr<Script>(new ScenePortal()); };
+        desc.properties.push_back(reflect::make_scalar<ScenePortal, std::string>(
+            "target_scene", &ScenePortal::target_scene, reflect::ValueKind::String, &defaults));
+        desc.properties.push_back(reflect::make_scalar<ScenePortal, std::string>(
+            "actor", &ScenePortal::actor, reflect::ValueKind::String, &defaults));
+        desc.properties.push_back(reflect::make_scalar<ScenePortal, f32>("radius", &ScenePortal::radius,
+                                                                         reflect::ValueKind::Float, &defaults));
+        registry.register_desc(std::move(desc));
+    }
     {
         FlyCamera3D defaults;
         ScriptDesc desc;
@@ -206,6 +304,10 @@ void register_builtin_behaviours(ScriptRegistry& registry) {
             "mouse_sensitivity", &FlyCamera3D::mouse_sensitivity, reflect::ValueKind::Float, &defaults));
         desc.properties.push_back(reflect::make_scalar<FlyCamera3D, bool>(
             "enable_mouse_look", &FlyCamera3D::enable_mouse_look, reflect::ValueKind::Bool, &defaults));
+        desc.properties.push_back(reflect::make_scalar<FlyCamera3D, bool>("walking", &FlyCamera3D::walking,
+                                                                          reflect::ValueKind::Bool, &defaults));
+        desc.properties.push_back(reflect::make_scalar<FlyCamera3D, f32>("jump_speed", &FlyCamera3D::jump_speed,
+                                                                         reflect::ValueKind::Float, &defaults));
         registry.register_desc(std::move(desc));
     }
     {
@@ -335,6 +437,29 @@ Error FlyCamera3D::update(const FrameContext& context) {
 
     Transform& transform = owner->transform();
     transform.rotation = Vec3{pitch, yaw, 0.0f};
+
+    if (walking) {
+        auto* body = owner->get_component<physics3d::RigidBody3D>();
+        const auto* collider = owner->get_component<physics3d::Collider3D>();
+        if (body == nullptr || collider == nullptr)
+            return Error("Walking camera requires a rigid body and collider");
+        const f32 x = axis(held(context, ids.left), held(context, ids.right));
+        const f32 z = axis(held(context, ids.back), held(context, ids.forward));
+        Vec3 direction = transform_direction(Mat4::rotation_euler(Vec3{0.0f, yaw, 0.0f}), Vec3{x, 0.0f, -z});
+        if (direction.length_squared() > 1.0f)
+            direction = direction.normalized();
+        const f32 speed = move_speed * (held(context, ids.run) ? run_multiplier : 1.0f);
+        body->velocity.x = direction.x * speed;
+        body->velocity.z = direction.z * speed;
+        if (context.actions && context.actions->was_pressed(ids.jump) && owner->scene()) {
+            const f32 half_height =
+                collider->shape == physics3d::ShapeType3D::Sphere ? collider->radius : collider->half_extent.y;
+            const Vec3 origin = transform.position - Vec3{0.0f, half_height + kProbeClearance, 0.0f};
+            if (physics3d::raycast(*owner->scene(), origin, Vec3{0.0f, -1.0f, 0.0f}, 0.12f).hit)
+                body->velocity.y = jump_speed;
+        }
+        return Error::none();
+    }
 
     // Movement, in the camera's own frame: "forward" is into the screen, which is
     // what a player expects. The basis is rebuilt from the yaw and pitch just

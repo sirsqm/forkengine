@@ -6,6 +6,13 @@
 #include "fe/editor/Panel.h"
 
 #include <array>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+namespace fe {
+class Resource;
+}
 
 namespace fe::editor {
 
@@ -28,6 +35,11 @@ public:
 
 private:
     AssetBrowserViewModel model_;
+    std::array<char, 256> folder_buffer_{};
+    std::array<char, 128> missing_id_{};
+    std::array<char, 512> missing_path_{};
+    std::string root_;
+    std::unordered_map<std::string, std::shared_ptr<Resource>> previews_;
     std::array<char, 128> filter_buffer_{};
 };
 

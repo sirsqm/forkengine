@@ -117,7 +117,8 @@ struct ProjectFile {
     std::string name;
     std::string directory;     // the directory the project file lives in
     std::string startup_scene; // resolved against `directory`
-    std::string bindings;      // declarative input bindings, resolved against `directory`
+    std::vector<std::string> scenes;
+    std::string bindings; // declarative input bindings, resolved against `directory`
 };
 
 [[nodiscard]] std::string resolve_against(const std::string& directory, const std::string& path) {
@@ -161,6 +162,15 @@ struct ProjectFile {
     project.name = document.value("name", std::string{});
     project.directory = fe::fs::parent_path(fe::fs::normalize(file));
     project.startup_scene = resolve_against(project.directory, document.value("startup_scene", std::string{}));
+    if (document.contains("scenes")) {
+        if (!document["scenes"].is_array())
+            return fe::Error("project scenes must be an array");
+        for (const auto& scene : document["scenes"]) {
+            if (!scene.is_string())
+                return fe::Error("project scene paths must be strings");
+            project.scenes.push_back(resolve_against(project.directory, scene.get<std::string>()));
+        }
+    }
     project.bindings = resolve_against(project.directory, document.value("bindings", std::string{}));
     return project;
 }
@@ -428,6 +438,14 @@ int main(int argc, char** argv) {
     // Build the pack in memory first, then write the whole export. A failure
     // here (a missing scene, an unreadable asset) leaves no half-written build.
     fe::pack::PackOptions pack_options;
+    for (const auto& path : project.value().scenes) {
+        if (path.empty())
+            continue;
+        const std::string key = fe::fs::relative_to(pack_root, path);
+        if (key == scene_key)
+            continue;
+        pack_options.scenes.emplace_back(key, path);
+    }
     if (options.prune) {
         auto paths = scene_asset_paths(project.value().startup_scene, pack_root, assets);
         if (!paths) {
@@ -436,6 +454,15 @@ int main(int argc, char** argv) {
         }
         pack_options.prune = true;
         pack_options.include = std::move(paths.value());
+        for (const auto& [key, path] : pack_options.scenes) {
+            (void)key;
+            auto extra = scene_asset_paths(path, pack_root, assets);
+            if (!extra) {
+                std::fprintf(stderr, "fork_export: %s\n", extra.error().message().c_str());
+                return 1;
+            }
+            pack_options.include.insert(pack_options.include.end(), extra.value().begin(), extra.value().end());
+        }
         // The bindings document is not referenced by the scene, so pruning would
         // drop it and the shipped game would silently lose its regions. It is an
         // input the build needs, not an asset the scene names, so it is added

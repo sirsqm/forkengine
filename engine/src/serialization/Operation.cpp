@@ -243,6 +243,8 @@ std::string to_json(const Operation& op) {
         j["node_id"] = op.node_id.to_string();
         j["component_id"] = op.component_id.to_string();
         j["property_name"] = op.property_name;
+        if (!op.path.empty())
+            j["path"] = op.path;
         j["reference"] = op.reference;
         break;
     case OperationKind::SetScriptProperty:
@@ -365,6 +367,8 @@ Error from_json(std::string_view text, Operation& out) {
             return Error("operation: set_resource requires a string 'property_name'");
         }
         out.property_name = j.at("property_name").get<std::string>();
+        if (j.contains("path") && j.at("path").is_array())
+            out.path = j.at("path").get<std::vector<std::string>>();
         out.reference = j.value("reference", std::string{});
         break;
     case OperationKind::SetScriptProperty:
@@ -546,14 +550,10 @@ Error apply(const Operation& op, Scene& scene, ResourceManager* resources, Appli
         if (type == nullptr) {
             break;
         }
-        for (const reflect::Property& property : type->properties) {
-            if (property.name == op.property_name && property.value_kind == reflect::ValueKind::ResourceRef) {
-                if (property.resolve_resource) {
-                    (void)property.resolve_resource(component, op.reference, *resources);
-                }
-                break;
-            }
-        }
+        const reflect::Property* property = reflect::resolve_property(
+            type->properties, op.path.empty() ? std::vector<std::string>{op.property_name} : op.path);
+        if (property && property->value_kind == reflect::ValueKind::ResourceRef && property->resolve_resource)
+            (void)property->resolve_resource(component, op.reference, *resources);
         break;
     }
     case OperationKind::SetScriptProperty: {
@@ -700,16 +700,17 @@ Result<Operation> inverse(const Operation& op, const Scene& scene, ScriptTarget*
         if (type == nullptr) {
             return Error("operation: cannot invert a resource write of an unregistered type");
         }
-        for (const reflect::Property& property : type->properties) {
-            if (property.name == op.property_name && property.value_kind == reflect::ValueKind::ResourceRef) {
-                Operation inv;
-                inv.kind = OperationKind::SetResource;
-                inv.node_id = op.node_id;
-                inv.component_id = op.component_id;
-                inv.property_name = op.property_name;
-                inv.reference = property.resource_ref ? property.resource_ref(component) : std::string{};
-                return inv;
-            }
+        const reflect::Property* property = reflect::resolve_property(
+            type->properties, op.path.empty() ? std::vector<std::string>{op.property_name} : op.path);
+        if (property && property->value_kind == reflect::ValueKind::ResourceRef) {
+            Operation inv;
+            inv.kind = OperationKind::SetResource;
+            inv.node_id = op.node_id;
+            inv.component_id = op.component_id;
+            inv.property_name = op.property_name;
+            inv.path = op.path;
+            inv.reference = property->resource_ref ? property->resource_ref(component) : std::string{};
+            return inv;
         }
         return Error("operation: cannot invert a resource write on a non-resource property");
     }

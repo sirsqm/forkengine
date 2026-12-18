@@ -23,6 +23,7 @@ add_library(fork_editor_core STATIC
     src/EditorContext.cpp
     src/EditorPalette.cpp
     src/ProjectSettings.cpp
+    src/BuildRun.cpp
     src/PlaySession.cpp
     src/PropertyEditor.cpp
     src/ProfilerPanelViewModel.cpp
@@ -30,6 +31,7 @@ add_library(fork_editor_core STATIC
     src/Viewport.cpp
     src/Viewport3D.cpp
     src/Command.cpp
+    src/DuplicateCommand.cpp
     src/FileDialogViewModel.cpp
     src/Commands.cpp
     src/OperationCommand.cpp
@@ -106,6 +108,10 @@ add_executable(fork_editor_shell shell/main.cpp)
 target_link_libraries(fork_editor_shell PRIVATE FE::editor fe_warnings)
 target_compile_features(fork_editor_shell PRIVATE cxx_std_20)
 set_target_properties(fork_editor_shell PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+add_custom_command(TARGET fork_editor_shell POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/examples/templates" "$<TARGET_FILE_DIR:fork_editor_shell>/templates"
+  VERBATIM)
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/examples/templates/" DESTINATION "${CMAKE_INSTALL_BINDIR}/templates")
 
 # ---------------------------------------------------------------------------
 # Install rules

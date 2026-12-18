@@ -1,0 +1,10 @@
+{
+  "format": "fork_project",
+  "format_version": 1,
+  "name": "First Person 3D",
+  "asset_root": "assets",
+  "startup_scene": "scenes/main.fescene",
+  "scenes": [
+    "scenes/main.fescene"
+  ]
+}

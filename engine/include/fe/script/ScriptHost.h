@@ -50,6 +50,13 @@ public:
     ScriptHost(const ScriptHost&) = delete;
     ScriptHost& operator=(const ScriptHost&) = delete;
 
+    // Exchange complete binding sets while preserving their node addresses.
+    void swap(ScriptHost& other) noexcept {
+        scripts_.swap(other.scripts_);
+        index_.swap(other.index_);
+        std::swap(frame_, other.frame_);
+    }
+
     // Binds a script to a node, taking ownership. Any script already attached
     // to that node is detached first, so "one script per node" holds, and the
     // replacement keeps its place in the update order.

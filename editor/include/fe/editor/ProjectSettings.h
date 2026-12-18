@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fe::editor {
 
@@ -53,6 +54,12 @@ public:
     [[nodiscard]] const std::string& startup_scene() const noexcept { return startup_scene_; }
     void set_startup_scene(std::string scene) { startup_scene_ = std::move(scene); }
 
+    [[nodiscard]] const std::string& bindings() const noexcept { return bindings_; }
+    void set_bindings(std::string path) { bindings_ = std::move(path); }
+    [[nodiscard]] const std::vector<std::string>& scenes() const noexcept { return scenes_; }
+    void add_scene(std::string path);
+    void set_scenes(std::vector<std::string> scenes) { scenes_ = std::move(scenes); }
+
     // --- Resolved paths ----------------------------------------------------
     // The directory the project file lives in. Empty until the settings have
     // been associated with a file (by load_project or save_project). All
@@ -88,6 +95,8 @@ private:
     std::string name_;
     std::string asset_root_ = "assets";
     std::string startup_scene_;
+    std::string bindings_;
+    std::vector<std::string> scenes_;
     std::string directory_;
 };
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "fe/editor/HierarchyPanel.h"
 
+#include "fe/editor/DuplicateCommand.h"
 #include "fe/editor/EditorContext.h"
 #include "fe/editor/EditorWidgets.h"
 #include "fe/editor/HierarchyViewModel.h"
@@ -89,10 +90,8 @@ void HierarchyPanel::draw_row_context_menu(EditorContext& context, Node& node) {
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Delete", "Del", false, editable)) {
-            serialization::Operation op;
-            op.kind = serialization::OperationKind::DeleteNode;
-            op.node_id = node.id();
-            commit_operation(context, std::move(op));
+            context.execute(
+                std::make_unique<DeleteScriptedNodeCommand>(node.id(), context.scripts(), context.resources()));
         }
         ImGui::EndPopup();
     }
@@ -146,19 +145,6 @@ void HierarchyPanel::draw(EditorContext& context) {
             model.set_filter(std::string(filter_buffer_.data()));
         }
 
-        // Delete removes the selection. Handled at panel level so it works
-        // whether or not a row is hovered. Refused while a text field has focus
-        // (renaming) so typing "delete" does not delete the node.
-        if (context.is_editable() && !renaming_ && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
-            !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Delete)) {
-            if (Node* selected = model.selected_node(); selected != nullptr) {
-                serialization::Operation op;
-                op.kind = serialization::OperationKind::DeleteNode;
-                op.node_id = selected->id();
-                commit_operation(context, std::move(op));
-            }
-        }
-
         for (const HierarchyViewModel::Row& row : model.rows()) {
             Node* node = row.node;
             if (node == nullptr) {
@@ -191,7 +177,11 @@ void HierarchyPanel::draw(EditorContext& context) {
                 // A row is a full-width selectable, so the selection highlight
                 // spans the row rather than hugging the label.
                 if (ImGui::Selectable(node->name().c_str(), selected, ImGuiSelectableFlags_None)) {
-                    model.select(node);
+                    if (ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeySuper) {
+                        model.toggle_selection(node);
+                    } else {
+                        model.select(node);
+                    }
                 }
                 // The view model rebuilt this frame, so `node` is still valid;
                 // start a rename from the menu or F2 once the row is selected.

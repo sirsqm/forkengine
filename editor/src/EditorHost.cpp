@@ -5,6 +5,7 @@
 #include "fe/core/FileSystem.h"
 #include "fe/core/Log.h"
 #include "fe/editor/AssetBrowserPanel.h"
+#include "fe/editor/BuildRun.h"
 #include "fe/editor/ConfirmPanel.h"
 #include "fe/editor/ConsolePanel.h"
 #include "fe/editor/FileDialogPanel.h"
@@ -14,6 +15,7 @@
 #include "fe/editor/ProfilerPanel.h"
 #include "fe/editor/ViewportPanel.h"
 #include "fe/platform/WindowIcon.h"
+#include "fe/player/BuiltinBehaviours.h"
 #include "fe/renderer2d/Renderer2D.h"
 #include "fe/scene/Camera2D.h"
 #include "fe/scene/Scene.h"
@@ -47,6 +49,8 @@ Error EditorHost::initialize() {
     context_.set_density(config_.density);
     // Point the inspector's resource fields at the embedded engine's manager.
     context_.set_resources(&engine_.resources());
+
+    player::register_builtin_behaviours(context_.scripts().registry());
 
     // Load the gameplay modules before any scene opens, so a scene that records
     // a behaviour by name can attach it during deserialization (ADR-0061). A
@@ -93,6 +97,11 @@ Error EditorHost::initialize() {
         if (Error error = context_.new_scene(&engine_.resources()); error) {
             FE_LOG_ERROR("editor: could not build the example scene: %s", error.message().c_str());
         }
+    }
+
+    if (!config_.select_node.empty()) {
+        context_.hierarchy().select(context_.scene().find_node_by_name(config_.select_node));
+        context_.refresh_hierarchy();
     }
 
     if (Error error = ui_.initialize(engine_.window(), &engine_.device()); error) {
@@ -157,9 +166,21 @@ bool EditorHost::should_close() const {
 void EditorHost::step() {
     engine_.window().input().begin_frame();
     engine_.window().poll_events();
+    for (const auto& file : engine_.window().take_file_drops()) {
+        if (Error error = context_.import_asset(file, context_.asset_folder()); error) {
+            FE_LOG_ERROR("Asset import failed: %s", error.message().c_str());
+        }
+    }
 
     handle_play_request();
     handle_file_request();
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= next_autosave_) {
+        next_autosave_ = now + std::chrono::seconds(30);
+        if (Error error = context_.autosave(); error) {
+            FE_LOG_ERROR("editor autosave: %s", error.message().c_str());
+        }
+    }
 
     // Hot-reload any gameplay module whose image was rebuilt on disk, before the
     // frame runs, so the frame that follows executes the new code (ADR-0066).
@@ -175,7 +196,8 @@ void EditorHost::step() {
     // fails to load and - by ADR-0061's policy - drops the module, losing the
     // bindings. Waiting for the write time to hold across two polls costs one
     // frame and skips that window.
-    (void)context_.poll_script_modules(2);
+    if (!context_.play().is_playing())
+        (void)context_.poll_script_modules(2);
 
     // Install the editor's profiler for the frame, so the scopes the UI and the
     // panels record land in it. The profiler panel reads the *previous* committed
@@ -215,6 +237,26 @@ void EditorHost::step() {
     }
 
     ui_.end_frame();
+    if (!config_.capture_path.empty() && (config_.max_frames == 0 || frame_ + 1 >= config_.max_frames)) {
+        const u32 width = engine_.window().framebuffer_width();
+        const u32 height = engine_.window().framebuffer_height();
+        if (width > 0 && height > 0) {
+            std::vector<u8> rgba(static_cast<usize>(width) * height * 4);
+            engine_.device().read_pixels(0, 0, width, height, rgba);
+            const std::string header = "P6\n" + std::to_string(width) + " " + std::to_string(height) + "\n255\n";
+            std::vector<u8> ppm(header.begin(), header.end());
+            ppm.reserve(ppm.size() + static_cast<usize>(width) * height * 3);
+            for (u32 y = height; y > 0; --y) {
+                for (u32 x = 0; x < width; ++x) {
+                    const usize i = (static_cast<usize>(y - 1) * width + x) * 4;
+                    ppm.insert(ppm.end(), {rgba[i], rgba[i + 1], rgba[i + 2]});
+                }
+            }
+            if (Error error = fs::write_binary_file(config_.capture_path, ppm.data(), ppm.size()); error)
+                FE_LOG_ERROR("Capture failed: %s", error.message().c_str());
+        }
+        config_.capture_path.clear();
+    }
     engine_.device().end_frame();
 
     if (profiler != nullptr) {
@@ -247,6 +289,8 @@ void EditorHost::shutdown() {
     // teardown runs in reverse of the runtime's documented order so components
     // that own GPU-backed resources are gone before the device.
     context_.play().stop();
+    context_.scripts().clear();
+    context_.commands().clear();
     context_.scene().clear();
     engine_.shutdown();
 }
@@ -276,7 +320,9 @@ void EditorHost::handle_play_request() {
         if (context_.play().is_playing()) {
             return;
         }
-        if (Error error = context_.play().start(context_.scene()); error) {
+        if (Error error = context_.play().start(context_.scene(), &context_.scripts(), &engine_.resources(),
+                                                context_.project().directory());
+            error) {
             FE_LOG_ERROR("editor: could not start play: %s", error.message().c_str());
             return;
         }
@@ -338,6 +384,9 @@ bool EditorHost::needs_confirmation(FileRequest request) const {
     case FileRequest::NewScene:
     case FileRequest::OpenScene:
     case FileRequest::OpenProject:
+    case FileRequest::OpenListedScene:
+    case FileRequest::NewTemplateProject:
+    case FileRequest::RecoverScene:
     case FileRequest::Quit:
         return true;
     default:
@@ -406,11 +455,63 @@ void EditorHost::perform_file_request(FileRequest request) {
             file_dialog_panel_->open_save_scene(dialog_start_directory(), std::move(name));
         }
         return;
+    case FileRequest::RecoverScene:
+        context_.play().stop();
+        if (Error error = context_.recover_scene(&engine_.resources()); error) {
+            FE_LOG_ERROR("editor: could not recover the scene: %s", error.message().c_str());
+        }
+        return;
     case FileRequest::ReloadScene:
         context_.play().stop();
         if (Error error = context_.reload_scene(&engine_.resources()); error) {
             FE_LOG_ERROR("editor: could not revert the scene: %s", error.message().c_str());
         }
+        return;
+    case FileRequest::SavePrefab:
+        if (file_dialog_panel_ && context_.hierarchy().selected_node())
+            file_dialog_panel_->save_prefab(dialog_start_directory(), context_.hierarchy().selected_name());
+        return;
+    case FileRequest::InstantiatePrefab:
+        if (file_dialog_panel_)
+            file_dialog_panel_->open_prefab(dialog_start_directory());
+        return;
+    case FileRequest::NewTemplateProject: {
+        const std::string destination = context_.template_destination();
+        if (Error error = create_template_project(context_.template_name(), destination); error) {
+            FE_LOG_ERROR("Create project: %s", error.message().c_str());
+            return;
+        }
+        context_.play().stop();
+        if (Error error =
+                context_.load_project(fs::join(destination, ProjectSettings::kDefaultFileName), &engine_.resources());
+            error) {
+            FE_LOG_ERROR("Open new project: %s", error.message().c_str());
+            return;
+        }
+        if (Error error = context_.load_scene(context_.project().resolved_startup_scene(), &engine_.resources()); error)
+            FE_LOG_ERROR("Open template scene: %s", error.message().c_str());
+        return;
+    }
+    case FileRequest::OpenListedScene:
+        context_.play().stop();
+        if (Error error = context_.load_scene(context_.requested_scene(), &engine_.resources()); error)
+            FE_LOG_ERROR("Open scene: %s", error.message().c_str());
+        return;
+    case FileRequest::BuildAndRun:
+        if (context_.scene_path().empty()) {
+            FE_LOG_ERROR("Save the scene and open a project before building");
+            return;
+        }
+        if (Error error = context_.save_scene({}); error) {
+            FE_LOG_ERROR("Save before build: %s", error.message().c_str());
+            return;
+        }
+        if (Error error = context_.save_project({}); error) {
+            FE_LOG_ERROR("Save project before build: %s", error.message().c_str());
+            return;
+        }
+        if (Error error = build_and_run(context_.project_path()); error)
+            FE_LOG_ERROR("Build & Run: %s", error.message().c_str());
         return;
     case FileRequest::OpenProject:
         if (file_dialog_panel_ != nullptr) {

@@ -39,6 +39,11 @@ void HierarchyViewModel::rebuild(const Scene& scene) {
         selected_node_ = nullptr;
     }
 
+    std::erase_if(selected_ids_, [&](const Uuid& id) { return scene.find_node(id) == nullptr; });
+    if (selected_node_ == nullptr && !selected_ids_.empty()) {
+        selected_id_ = *selected_ids_.begin();
+        selected_node_ = scene.find_node(selected_id_);
+    }
     for (const auto& root : scene.roots()) {
         visit(*root, 0);
     }
@@ -56,7 +61,7 @@ void HierarchyViewModel::visit(const Node& node, u32 depth) {
         row.depth = depth;
         row.has_children = node.child_count() > 0;
         row.expanded = is_expanded(node.id());
-        row.selected = node.id() == selected_id_;
+        row.selected = selected_ids_.contains(node.id());
         rows_.push_back(row);
     }
 
@@ -74,17 +79,35 @@ void HierarchyViewModel::select(Node* node) noexcept {
         clear_selection();
         return;
     }
+    selected_ids_.clear();
+    selected_ids_.insert(node->id());
     selected_id_ = node->id();
     selected_node_ = node;
 }
 
+void HierarchyViewModel::toggle_selection(Node* node) noexcept {
+    if (node == nullptr)
+        return;
+    if (selected_ids_.erase(node->id()) != 0) {
+        if (selected_id_ == node->id()) {
+            selected_id_ = selected_ids_.empty() ? Uuid{} : *selected_ids_.begin();
+            selected_node_ = nullptr;
+        }
+    } else {
+        selected_ids_.insert(node->id());
+        selected_id_ = node->id();
+        selected_node_ = node;
+    }
+}
+
 void HierarchyViewModel::clear_selection() noexcept {
+    selected_ids_.clear();
     selected_id_ = Uuid{};
     selected_node_ = nullptr;
 }
 
 bool HierarchyViewModel::is_selected(const Node& node) const noexcept {
-    return !selected_id_.is_nil() && node.id() == selected_id_;
+    return selected_ids_.contains(node.id());
 }
 
 std::string HierarchyViewModel::selected_name() const noexcept {

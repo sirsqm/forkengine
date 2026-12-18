@@ -33,6 +33,9 @@ const char* FileDialogPanel::filter_for(Purpose purpose) noexcept {
         return kSceneExtension;
     case Purpose::OpenProject:
         return ".json";
+    case Purpose::SavePrefab:
+    case Purpose::InstantiatePrefab:
+        return ".feprefab";
     }
     return "";
 }
@@ -49,12 +52,16 @@ const char* FileDialogPanel::title() const noexcept {
         return "Save Scene As";
     case Purpose::OpenProject:
         return "Open Project";
+    case Purpose::SavePrefab:
+        return "Save Prefab";
+    case Purpose::InstantiatePrefab:
+        return "Instantiate Prefab";
     }
     return "File";
 }
 
 const char* FileDialogPanel::confirm_label() const noexcept {
-    return purpose_ == Purpose::SaveScene ? "Save" : "Open";
+    return purpose_ == Purpose::SaveScene || purpose_ == Purpose::SavePrefab ? "Save" : "Open";
 }
 
 void FileDialogPanel::open_scene(std::string start_directory) {
@@ -77,6 +84,18 @@ void FileDialogPanel::open_project(std::string start_directory) {
                 std::string(ProjectSettings::kDefaultFileName), filter_for(purpose_));
 }
 
+void FileDialogPanel::save_prefab(std::string directory, std::string name) {
+    purpose_ = Purpose::SavePrefab;
+    error_.clear();
+    model_.open(FileDialogViewModel::Mode::SaveFile, std::move(directory), std::move(name), filter_for(purpose_));
+}
+
+void FileDialogPanel::open_prefab(std::string directory) {
+    purpose_ = Purpose::InstantiatePrefab;
+    error_.clear();
+    model_.open(FileDialogViewModel::Mode::OpenFile, std::move(directory), {}, filter_for(purpose_));
+}
+
 Error FileDialogPanel::confirm(EditorContext& context) {
     if (!model_.is_open()) {
         return Error("file dialog is not open");
@@ -93,7 +112,17 @@ Error FileDialogPanel::confirm(EditorContext& context) {
         target += kSceneExtension;
     }
 
+    if (purpose_ == Purpose::SavePrefab && fs::extension(target).empty())
+        target += ".feprefab";
     switch (purpose_) {
+    case Purpose::SavePrefab:
+        if (Error error = context.save_selected_prefab(target); error)
+            return error;
+        break;
+    case Purpose::InstantiatePrefab:
+        if (Error error = context.instantiate_prefab(target); error)
+            return error;
+        break;
     case Purpose::OpenScene: {
         if (Error error = context.load_scene(target, context.resources()); error) {
             return error;

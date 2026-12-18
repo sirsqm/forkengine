@@ -52,6 +52,8 @@ public:
     // undo step. An empty key means "never coalesce". A continuous edit (a drag
     // that changes one property many times) reports a stable key; a discrete
     // edit (create, delete) reports none, so each is its own step.
+    [[nodiscard]] virtual bool affects_hierarchy() const noexcept { return true; }
+
     [[nodiscard]] virtual std::string coalesce_key() const { return {}; }
 
     // Merges a newer command of the same coalesce key into this one, so that a
@@ -65,6 +67,52 @@ public:
 
 protected:
     Command() = default;
+};
+
+// A single undo step containing several ordered edits.
+class CommandGroup final : public Command {
+public:
+    explicit CommandGroup(std::string label) : label_(std::move(label)) {}
+    void add(std::unique_ptr<Command> command) { commands_.push_back(std::move(command)); }
+    [[nodiscard]] bool empty() const noexcept { return commands_.empty(); }
+    [[nodiscard]] bool affects_hierarchy() const noexcept override {
+        for (const auto& command : commands_)
+            if (command->affects_hierarchy())
+                return true;
+        return false;
+    }
+    void execute(Scene& scene) override {
+        for (auto& command : commands_)
+            command->execute(scene);
+    }
+    void undo(Scene& scene) override {
+        for (auto it = commands_.rbegin(); it != commands_.rend(); ++it)
+            (*it)->undo(scene);
+    }
+    [[nodiscard]] std::string_view label() const noexcept override { return label_; }
+    [[nodiscard]] std::string coalesce_key() const override {
+        return commands_.empty() ? std::string{} : commands_.front()->coalesce_key();
+    }
+    [[nodiscard]] bool merge_with(const Command& newer) override {
+        const auto* group = dynamic_cast<const CommandGroup*>(&newer);
+        if (!group || commands_.size() != group->commands_.size())
+            return false;
+        // Only merge groups with identical ordered targets.
+        for (usize i = 0; i < commands_.size(); ++i) {
+            if (commands_[i]->coalesce_key().empty() ||
+                commands_[i]->coalesce_key() != group->commands_[i]->coalesce_key())
+                return false;
+        }
+        for (usize i = 0; i < commands_.size(); ++i) {
+            if (!commands_[i]->merge_with(*group->commands_[i]))
+                return false;
+        }
+        return true;
+    }
+
+private:
+    std::string label_;
+    std::vector<std::unique_ptr<Command>> commands_;
 };
 
 // The editor's undo/redo history: an ordered list of executed commands with a
@@ -104,6 +152,12 @@ public:
     // The label of the command that undo() would reverse, or "" when there is
     // nothing to undo.
     [[nodiscard]] std::string_view undo_label() const noexcept;
+    [[nodiscard]] bool undo_affects_hierarchy() const noexcept {
+        return can_undo() && commands_[cursor_ - 1]->affects_hierarchy();
+    }
+    [[nodiscard]] bool redo_affects_hierarchy() const noexcept {
+        return can_redo() && commands_[cursor_]->affects_hierarchy();
+    }
     // The label of the command that redo() would re-apply, or "" when there is
     // nothing to redo.
     [[nodiscard]] std::string_view redo_label() const noexcept;

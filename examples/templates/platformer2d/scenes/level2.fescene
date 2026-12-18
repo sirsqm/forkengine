@@ -1,0 +1,358 @@
+{
+  "format": "fork_scene",
+  "format_version": 4,
+  "name": "Level2",
+  "roots": [
+    {
+      "id": "bf119b53-39cc-51c6-bee3-68e3132ec8e0",
+      "name": "Level2 Camera",
+      "type": "Node",
+      "transform": {
+        "position": [
+          0,
+          1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": [
+        {
+          "id": "96f3898b-d277-5711-a49d-cf5658551596",
+          "type": "Camera2D",
+          "reference_width": 24,
+          "reference_height": 13.5,
+          "clear_color": [
+            0.07,
+            0.12,
+            0.19,
+            1
+          ]
+        },
+        {
+          "id": "2f593e80-ae85-50ef-81c9-95d02d3e268b",
+          "type": "Camera2DFollow",
+          "target": "295550cf-b0d3-536d-806d-01cf214aed43",
+          "smoothing_time": 0.15,
+          "deadzone": [
+            3,
+            2
+          ]
+        }
+      ],
+      "scripts": []
+    },
+    {
+      "id": "295550cf-b0d3-536d-806d-01cf214aed43",
+      "name": "Player",
+      "type": "Node",
+      "transform": {
+        "position": [
+          -9,
+          1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": [
+        {
+          "id": "4efa012f-bd38-5776-a81f-0aa8be192606",
+          "type": "Sprite2D",
+          "size": [
+            0.8,
+            1.3
+          ],
+          "color": [
+            1,
+            0.65,
+            0.18,
+            1
+          ],
+          "texture": "tex:assets/white.png"
+        },
+        {
+          "id": "4067b545-bb40-55ce-b42e-a0a7b9e581af",
+          "type": "Collider2D",
+          "shape": 0,
+          "half_extent": [
+            0.4,
+            0.65
+          ]
+        },
+        {
+          "id": "3847c937-72b9-508c-8371-eae6458cddaa",
+          "type": "RigidBody2D",
+          "fixed_rotation": true
+        }
+      ],
+      "scripts": [
+        {
+          "behaviour": "PlatformerController2D",
+          "properties": {}
+        }
+      ]
+    },
+    {
+      "id": "c1c853cd-9f88-5693-af99-37f851b56890",
+      "name": "Level2 Ground 0",
+      "type": "Node",
+      "transform": {
+        "position": [
+          -6,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": [
+        {
+          "id": "9eec0f18-5ccb-58fa-b217-02044be24062",
+          "type": "Sprite2D",
+          "size": [
+            10,
+            1
+          ],
+          "color": [
+            0.22,
+            0.55,
+            0.49,
+            1
+          ],
+          "texture": "tex:assets/white.png"
+        },
+        {
+          "id": "242c96a6-d8d2-5686-aab2-abaa6df1a93e",
+          "type": "Collider2D",
+          "shape": 0,
+          "half_extent": [
+            5.0,
+            0.5
+          ]
+        }
+      ],
+      "scripts": []
+    },
+    {
+      "id": "b12926e8-76de-5017-9d3d-b9a6e57ffaff",
+      "name": "Level2 Ground 1",
+      "type": "Node",
+      "transform": {
+        "position": [
+          1,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": [
+        {
+          "id": "f839395f-a0cb-5571-90a5-1e6bb3cc8846",
+          "type": "Sprite2D",
+          "size": [
+            3,
+            1
+          ],
+          "color": [
+            0.22,
+            0.55,
+            0.49,
+            1
+          ],
+          "texture": "tex:assets/white.png"
+        },
+        {
+          "id": "cda503f5-acca-5d43-8318-dc3cc6f699c4",
+          "type": "Collider2D",
+          "shape": 0,
+          "half_extent": [
+            1.5,
+            0.5
+          ]
+        }
+      ],
+      "scripts": []
+    },
+    {
+      "id": "dcdfb0bc-3239-5a85-918d-5156cdaebf02",
+      "name": "Level2 Ground 2",
+      "type": "Node",
+      "transform": {
+        "position": [
+          6,
+          1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": [
+        {
+          "id": "40863bef-60af-55ce-88c0-1a4e631acd32",
+          "type": "Sprite2D",
+          "size": [
+            3,
+            1
+          ],
+          "color": [
+            0.22,
+            0.55,
+            0.49,
+            1
+          ],
+          "texture": "tex:assets/white.png"
+        },
+        {
+          "id": "a8c6518a-43a6-56d1-b178-d4e2da673bd9",
+          "type": "Collider2D",
+          "shape": 0,
+          "half_extent": [
+            1.5,
+            0.5
+          ]
+        }
+      ],
+      "scripts": []
+    },
+    {
+      "id": "c4c5b338-a010-50b8-b1f8-a6a2e305e67a",
+      "name": "Level2 Ground 3",
+      "type": "Node",
+      "transform": {
+        "position": [
+          12,
+          2,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": [
+        {
+          "id": "c6e1e9de-727b-5376-8594-ddc3563da2a1",
+          "type": "Sprite2D",
+          "size": [
+            5,
+            1
+          ],
+          "color": [
+            0.22,
+            0.55,
+            0.49,
+            1
+          ],
+          "texture": "tex:assets/white.png"
+        },
+        {
+          "id": "a08c2898-373f-599d-9531-f7880ff90cfc",
+          "type": "Collider2D",
+          "shape": 0,
+          "half_extent": [
+            2.5,
+            0.5
+          ]
+        }
+      ],
+      "scripts": []
+    },
+    {
+      "id": "62675493-1947-56d1-b3c0-1a49cb72e773",
+      "name": "Level2 Exit",
+      "type": "Node",
+      "transform": {
+        "position": [
+          12,
+          3.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": [
+        {
+          "id": "ae2968b1-b934-56cf-9a5d-f62e8a14cef1",
+          "type": "Sprite2D",
+          "size": [
+            0.7,
+            1.6
+          ],
+          "color": [
+            0.3,
+            0.8,
+            1,
+            1
+          ],
+          "texture": "tex:assets/white.png"
+        }
+      ],
+      "scripts": [
+        {
+          "behaviour": "ScenePortal",
+          "properties": {
+            "target_scene": "scenes/level1.fescene",
+            "actor": "Player",
+            "radius": 1.1
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "format": "fork_project",
+  "format_version": 1,
+  "name": "Platformer 2D",
+  "asset_root": "assets",
+  "startup_scene": "scenes/level1.fescene",
+  "scenes": [
+    "scenes/level1.fescene",
+    "scenes/level2.fescene"
+  ]
+}

@@ -156,13 +156,20 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
     // the window's, so the ImGui draw below is not offset.
     device_->bind_render_target(target_.get());
     target_->clear(scene_clear_2d(display_scene));
-    if (!playing && !camera_2d_seeded_) {
+    if (!playing && !camera_2d_seeded_ && target_width_ >= 64 && target_height_ >= 64) {
         if (const Camera2D* authored = renderer2d::Renderer2D::find_active_camera(display_scene); authored != nullptr) {
             if (authored->node() != nullptr) {
                 editor_camera_2d_->node()->transform().position =
                     transform_point(authored->node()->world_matrix(), Vec3{});
             }
-            editor_camera_2d_->set_zoom(authored->clamped_zoom() > 0.0f ? authored->clamped_zoom() : 1.0f);
+            // The editor camera has no reference resolution. Match the authored
+            // camera's fitted projection in the panel's pixel coordinates.
+            float zoom = authored->clamped_zoom() > 0.0f ? authored->clamped_zoom() : 1.0f;
+            if (authored->reference_width > 0.0f && authored->reference_height > 0.0f) {
+                zoom *= std::min(static_cast<float>(target_width_) / authored->reference_width,
+                                 static_cast<float>(target_height_) / authored->reference_height);
+            }
+            editor_camera_2d_->set_zoom(zoom);
         }
         camera_2d_seeded_ = true;
     }
@@ -215,67 +222,8 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
         }
     }
 
-    // --- Selection and drag to move -------------------------------------
-    // A left press arms a gesture. It becomes a move once the cursor travels
-    // past a small threshold, so a plain click still picks a node and a click
-    // on empty space clears the selection - and a click never writes a
-    // no-op position edit into the undo history.
-    Camera2D* active_camera = editor_camera_2d_;
-    if (!playing && active_camera != nullptr) {
-        const ImGuiIO& io = ImGui::GetIO();
-
-        if (image_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            armed_ = true;
-            moved_ = false;
-            press_pos_ = Vec2{io.MousePos.x, io.MousePos.y};
-        }
-
-        if (armed_) {
-            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-                // The button came up: a press that never moved is a pick.
-                if (!moved_ && image_hovered) {
-                    const Vec2 cursor{io.MousePos.x - image_origin.x, io.MousePos.y - image_origin.y};
-                    context.hierarchy().select(viewport_.pick(context.scene(), *active_camera, cursor));
-                }
-                armed_ = false;
-                // The gesture ended, so the next edit is a new undo step.
-                context.break_undo_coalescing();
-            } else {
-                const Vec2 now{io.MousePos.x, io.MousePos.y};
-                const Vec2 travel{now.x - press_pos_.x, now.y - press_pos_.y};
-                if (!moved_ && std::sqrt(travel.x * travel.x + travel.y * travel.y) > kDragThresholdPixels) {
-                    // The gesture is now a move. Capture where it started, so
-                    // the node keeps the offset it was grabbed by and the
-                    // gesture accumulates no rounding.
-                    moved_ = true;
-                    if (Node* selected = context.hierarchy().selected_node(); selected != nullptr) {
-                        const Vec3 world = transform_point(selected->world_matrix(), Vec3{});
-                        drag_origin_ = Vec2{world.x, world.y};
-                        const Vec2 cursor{press_pos_.x - image_origin.x, press_pos_.y - image_origin.y};
-                        drag_start_world_ = viewport_.screen_to_world(*active_camera, cursor);
-                    }
-                }
-
-                if (moved_ && context.is_editable()) {
-                    if (Node* selected = context.hierarchy().selected_node(); selected != nullptr) {
-                        const Vec2 cursor{now.x - image_origin.x, now.y - image_origin.y};
-                        const Vec2 target = viewport_.screen_to_world(*active_camera, cursor);
-                        const Vec2 moved_pos = Vec2{drag_origin_.x + (target.x - drag_start_world_.x),
-                                                    drag_origin_.y + (target.y - drag_start_world_.y)};
-
-                        serialization::Operation op;
-                        op.kind = serialization::OperationKind::SetTransform;
-                        op.node_id = selected->id();
-                        op.path = {"position"};
-                        const Vec3 world = transform_point(selected->world_matrix(), Vec3{});
-                        op.transform_value =
-                            Viewport::local_position(*selected, Vec3{moved_pos.x, moved_pos.y, world.z});
-                        context.execute(std::make_unique<OperationCommand>(std::move(op)));
-                    }
-                }
-            }
-        }
-    }
+    if (!playing)
+        draw_gizmo(context, image_origin, false, nullptr);
 
     // --- Selection outline --------------------------------------------
     if (!playing && context.hierarchy().has_selection()) {
@@ -325,7 +273,6 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
     const auto texture_id = static_cast<ImTextureID>(target_->color_texture()->native_handle());
     ImGui::Image(ImTextureRef{texture_id}, ImVec2(avail.x, avail.y), ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
     const bool image_hovered = ImGui::IsItemHovered();
-
     if (!playing) {
         // First frame on this camera: seed the rig from it, so an authored camera
         // is the starting view rather than being overwritten by the default rig.
@@ -386,57 +333,7 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
         }
 
         // --- Selection and drag to move (left button) ---------------------
-        if (image_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            armed_ = true;
-            moved_ = false;
-            press_pos_ = Vec2{io.MousePos.x, io.MousePos.y};
-        }
-
-        if (armed_) {
-            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-                if (!moved_ && image_hovered) {
-                    const Vec2 cursor{io.MousePos.x - image_origin.x, io.MousePos.y - image_origin.y};
-                    context.hierarchy().select(viewport_3d_.pick(context.scene(), *camera, cursor));
-                }
-                armed_ = false;
-                context.break_undo_coalescing();
-            } else {
-                const Vec2 now{io.MousePos.x, io.MousePos.y};
-                const Vec2 travel{now.x - press_pos_.x, now.y - press_pos_.y};
-                if (!moved_ && std::sqrt(travel.x * travel.x + travel.y * travel.y) > kDragThresholdPixels) {
-                    moved_ = true;
-                    if (Node* selected = context.hierarchy().selected_node(); selected != nullptr) {
-                        drag_origin_3d_ = transform_point(selected->world_matrix(), Vec3{});
-                        const Vec2 cursor{press_pos_.x - image_origin.x, press_pos_.y - image_origin.y};
-                        // The drag plane faces the camera and passes through the
-                        // grabbed point, so the node moves in the screen plane.
-                        const Vec3 plane_normal = camera->forward();
-                        if (!viewport_3d_.screen_to_plane(*camera, cursor, drag_origin_3d_, plane_normal,
-                                                          drag_start_world_3d_)) {
-                            // The plane is edge-on to the ray, so the grab point
-                            // is undefined; abort the move rather than jump.
-                            moved_ = false;
-                        }
-                    }
-                }
-
-                if (moved_ && context.is_editable()) {
-                    if (Node* selected = context.hierarchy().selected_node(); selected != nullptr) {
-                        const Vec2 cursor{now.x - image_origin.x, now.y - image_origin.y};
-                        Vec3 target;
-                        if (viewport_3d_.screen_to_plane(*camera, cursor, drag_origin_3d_, camera->forward(), target)) {
-                            const Vec3 moved_pos = drag_origin_3d_ + (target - drag_start_world_3d_);
-                            serialization::Operation op;
-                            op.kind = serialization::OperationKind::SetTransform;
-                            op.node_id = selected->id();
-                            op.path = {"position"};
-                            op.transform_value = Viewport::local_position(*selected, moved_pos);
-                            context.execute(std::make_unique<OperationCommand>(std::move(op)));
-                        }
-                    }
-                }
-            }
-        }
+        draw_gizmo(context, image_origin, true, camera);
     }
 
     // The rig writes the camera's transform; this must happen before the render
@@ -486,6 +383,214 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
     }
 }
 
+namespace {
+float segment_distance(ImVec2 point, ImVec2 a, ImVec2 b, Vec2& direction) {
+    const float dx = b.x - a.x, dy = b.y - a.y;
+    const float length2 = dx * dx + dy * dy;
+    if (length2 < 0.01f)
+        return 1e6f;
+    const float length = std::sqrt(length2);
+    direction = Vec2{dx / length, dy / length};
+    const float t = std::clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / length2, 0.0f, 1.0f);
+    const float x = point.x - (a.x + t * dx), y = point.y - (a.y + t * dy);
+    return std::sqrt(x * x + y * y);
+}
+
+float snapped(float value, float step, bool enabled) {
+    return enabled && step > 0.0f ? std::round(value / step) * step : value;
+}
+
+float& axis_value(Vec3& vector, int axis) {
+    return axis == 0 ? vector.x : (axis == 1 ? vector.y : vector.z);
+}
+} // namespace
+
+void ViewportPanel::draw_gizmo(EditorContext& context, const Vec2& origin, bool three_d, const Camera3D* camera) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool hovered = ImGui::IsItemHovered();
+    const auto project = [&](const Vec3& world, ImVec2& screen) {
+        Vec2 p;
+        if (three_d) {
+            if (!camera || !viewport_3d_.world_to_screen(*camera, world, p))
+                return false;
+        } else {
+            std::array<Vec2, 4> quad{};
+            viewport_.world_bounds_to_screen(*editor_camera_2d_, Vec2{world.x, world.y}, Vec2{world.x, world.y}, quad);
+            p = quad[0];
+        }
+        screen = ImVec2(origin.x + p.x, origin.y + p.y);
+        return true;
+    };
+    Node* primary = context.hierarchy().selected_node();
+    if (!primary || !context.is_editable()) {
+        gizmo_axis_ = -1;
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            const Vec2 cursor{io.MousePos.x - origin.x, io.MousePos.y - origin.y};
+            Node* picked = three_d && camera ? viewport_3d_.pick(context.scene(), *camera, cursor)
+                                             : viewport_.pick(context.scene(), *editor_camera_2d_, cursor);
+            if (picked)
+                context.hierarchy().select(picked);
+        }
+        return;
+    }
+    const Vec3 centre = transform_point(primary->world_matrix(), Vec3{});
+    ImVec2 screen_centre;
+    if (!project(centre, screen_centre))
+        return;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 colors[] = {IM_COL32(235, 75, 75, 255), IM_COL32(80, 210, 105, 255), IM_COL32(85, 145, 245, 255)};
+    int best_axis = -1;
+    float best_distance = 9.0f, pixels_per_unit = 1.0f;
+    Vec2 best_direction{};
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!three_d && ((tool_ == Tool::Rotate && axis != 2) || (tool_ != Tool::Rotate && axis == 2)))
+            continue;
+        const ImU32 color = gizmo_axis_ == axis ? kSelectionColor : colors[axis];
+        if (tool_ == Tool::Rotate) {
+            ImVec2 previous{};
+            bool previous_valid = false;
+            for (int i = 0; i <= 64; ++i) {
+                const float angle = static_cast<float>(i) * 6.2831853f / 64.0f;
+                ImVec2 point{};
+                bool valid;
+                if (!three_d) {
+                    point =
+                        ImVec2(screen_centre.x + 52.0f * std::cos(angle), screen_centre.y + 52.0f * std::sin(angle));
+                    valid = true;
+                } else {
+                    ImVec2 unit;
+                    Vec3 basis{};
+                    axis_value(basis, axis) = 1.0f;
+                    valid = project(centre + basis, unit);
+                    const float unit_length =
+                        valid ? std::hypot(unit.x - screen_centre.x, unit.y - screen_centre.y) : 0.0f;
+                    const float radius = 52.0f / std::max(unit_length, 1.0f);
+                    Vec3 offset{};
+                    axis_value(offset, (axis + 1) % 3) = radius * std::cos(angle);
+                    axis_value(offset, (axis + 2) % 3) = radius * std::sin(angle);
+                    valid = valid && project(centre + offset, point);
+                }
+                if (valid && previous_valid) {
+                    draw->AddLine(previous, point, color, 2.5f);
+                    Vec2 dir;
+                    const float distance = segment_distance(io.MousePos, previous, point, dir);
+                    if (distance < best_distance) {
+                        best_distance = distance;
+                        best_axis = axis;
+                        best_direction = dir;
+                    }
+                }
+                previous = point;
+                previous_valid = valid;
+            }
+        } else {
+            Vec3 unit{};
+            axis_value(unit, axis) = 1.0f;
+            ImVec2 projected;
+            if (!project(centre + unit, projected))
+                continue;
+            const float length = std::hypot(projected.x - screen_centre.x, projected.y - screen_centre.y);
+            if (length < 0.01f)
+                continue;
+            const Vec2 dir{(projected.x - screen_centre.x) / length, (projected.y - screen_centre.y) / length};
+            const ImVec2 end{screen_centre.x + dir.x * 64.0f, screen_centre.y + dir.y * 64.0f};
+            draw->AddLine(screen_centre, end, color, 3.0f);
+            if (tool_ == Tool::Scale)
+                draw->AddRectFilled(ImVec2(end.x - 5, end.y - 5), ImVec2(end.x + 5, end.y + 5), color);
+            else
+                draw->AddTriangleFilled(end, ImVec2(end.x - dir.x * 12 - dir.y * 5, end.y - dir.y * 12 + dir.x * 5),
+                                        ImVec2(end.x - dir.x * 12 + dir.y * 5, end.y - dir.y * 12 - dir.x * 5), color);
+            Vec2 direction;
+            const float distance = segment_distance(io.MousePos, screen_centre, end, direction);
+            if (distance < best_distance) {
+                best_distance = distance;
+                best_axis = axis;
+                best_direction = dir;
+                pixels_per_unit = length;
+            }
+        }
+    }
+    if (gizmo_axis_ < 0 && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (best_axis >= 0) {
+            gizmo_pivot_ = centre;
+            gizmo_axis_ = best_axis;
+            gizmo_changed_ = false;
+            gizmo_press_ = Vec2{io.MousePos.x, io.MousePos.y};
+            gizmo_direction_ = best_direction;
+            gizmo_pixels_per_unit_ = pixels_per_unit;
+            gizmo_nodes_.clear();
+            for (const Uuid& id : context.hierarchy().selected_ids()) {
+                Node* node = context.scene().find_node(id);
+                if (!node)
+                    continue;
+                bool ancestor_selected = false;
+                for (Node* parent = node->parent(); parent; parent = parent->parent())
+                    ancestor_selected = ancestor_selected || context.hierarchy().is_selected(*parent);
+                if (!ancestor_selected)
+                    gizmo_nodes_.push_back({id, node->transform(), transform_point(node->world_matrix(), Vec3{})});
+            }
+            context.break_undo_coalescing();
+        } else {
+            const Vec2 cursor{io.MousePos.x - origin.x, io.MousePos.y - origin.y};
+            Node* picked = three_d && camera ? viewport_3d_.pick(context.scene(), *camera, cursor)
+                                             : viewport_.pick(context.scene(), *editor_camera_2d_, cursor);
+            if (io.KeyCtrl || io.KeySuper)
+                context.hierarchy().toggle_selection(picked);
+            else
+                context.hierarchy().select(picked);
+            context.refresh_hierarchy();
+        }
+    }
+    if (gizmo_axis_ < 0)
+        return;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        gizmo_axis_ = -1;
+        gizmo_nodes_.clear();
+        context.break_undo_coalescing();
+        return;
+    }
+    const float pixels =
+        (io.MousePos.x - gizmo_press_.x) * gizmo_direction_.x + (io.MousePos.y - gizmo_press_.y) * gizmo_direction_.y;
+    if (std::abs(pixels) >= 0.01f)
+        gizmo_changed_ = true;
+    if (!gizmo_changed_)
+        return;
+    auto group = std::make_unique<CommandGroup>("Transform selection");
+    for (const auto& item : gizmo_nodes_) {
+        Node* node = context.scene().find_node(item.id);
+        if (!node)
+            continue;
+        serialization::Operation op;
+        op.kind = serialization::OperationKind::SetTransform;
+        op.node_id = item.id;
+        if (tool_ == Tool::Move) {
+            Vec3 world = item.world;
+            const float pivot = axis_value(gizmo_pivot_, gizmo_axis_);
+            const float delta =
+                snapped(pivot + pixels / gizmo_pixels_per_unit_, move_step_, snapping_ || io.KeyCtrl) - pivot;
+            axis_value(world, gizmo_axis_) += delta;
+            op.path = {"position"};
+            op.transform_value = Viewport::local_position(*node, world);
+        } else if (tool_ == Tool::Rotate) {
+            Vec3 rotation = item.initial.rotation;
+            float& value = axis_value(rotation, gizmo_axis_);
+            constexpr float radians = 0.0174532925f;
+            value = snapped(value + pixels * 0.01f, rotation_step_ * radians, snapping_ || io.KeyCtrl);
+            op.path = {"rotation"};
+            op.transform_value = rotation;
+        } else {
+            Vec3 scale = item.initial.scale;
+            float& value = axis_value(scale, gizmo_axis_);
+            value = std::max(0.001f, snapped(value * std::exp(pixels * 0.01f), scale_step_, snapping_ || io.KeyCtrl));
+            op.path = {"scale"};
+            op.transform_value = scale;
+        }
+        group->add(std::make_unique<OperationCommand>(std::move(op)));
+    }
+    if (!group->empty())
+        context.execute(std::move(group));
+}
+
 void ViewportPanel::draw(EditorContext& context) {
     if (document_revision_ != context.document_revision()) {
         document_revision_ = context.document_revision();
@@ -496,6 +601,31 @@ void ViewportPanel::draw(EditorContext& context) {
         editor_camera_2d_->zoom = 1.0f;
     }
     if (ImGui::Begin(name())) {
+        if (!context.play().is_playing()) {
+            if (ImGui::RadioButton("Move", tool_ == Tool::Move))
+                tool_ = Tool::Move;
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Rotate", tool_ == Tool::Rotate))
+                tool_ = Tool::Rotate;
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Scale", tool_ == Tool::Scale))
+                tool_ = Tool::Scale;
+            ImGui::SameLine();
+            ImGui::Checkbox("Snap", &snapping_);
+            ImGui::SameLine();
+            float* step = tool_ == Tool::Move ? &move_step_ : (tool_ == Tool::Rotate ? &rotation_step_ : &scale_step_);
+            ImGui::SetNextItemWidth(70);
+            ImGui::DragFloat("Step", step, 0.05f, 0.001f, 360.0f);
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
+                !ImGui::GetIO().KeyCtrl && gizmo_axis_ < 0) {
+                if (ImGui::IsKeyPressed(ImGuiKey_W))
+                    tool_ = Tool::Move;
+                if (ImGui::IsKeyPressed(ImGuiKey_E))
+                    tool_ = Tool::Rotate;
+                if (ImGui::IsKeyPressed(ImGuiKey_R))
+                    tool_ = Tool::Scale;
+            }
+        }
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         const u32 width = avail.x >= 1.0f ? static_cast<u32>(avail.x) : 1U;
         const u32 height = avail.y >= 1.0f ? static_cast<u32>(avail.y) : 1U;

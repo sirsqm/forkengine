@@ -72,7 +72,7 @@ void touch_forward(const std::string& path) {
 // loaded code is executing from. Returns false on a platform that refuses to
 // replace a loaded image's file (Windows), which the caller handles by loading
 // the replacement from a distinct path instead.
-[[nodiscard]] bool replace_image_in_place(const std::string& path, const std::string& source) {
+[[maybe_unused, nodiscard]] bool replace_image_in_place(const std::string& path, const std::string& source) {
     const std::string staged = path + ".new";
     std::error_code ec;
     std::filesystem::copy_file(source, staged, std::filesystem::copy_options::overwrite_existing, ec);

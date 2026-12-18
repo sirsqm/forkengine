@@ -355,7 +355,9 @@ TEST_CASE("a registered behaviour carries its reflected tuning") {
     REQUIRE(desc != nullptr);
     // The tuning a designer edits must be reflected, or it would neither persist
     // in the scene nor appear in the inspector (ADR-0063).
-    CHECK(desc->properties.size() == 5);
+    CHECK(desc->properties.size() == 7);
+    CHECK(desc->properties[5].name == "walking");
+    CHECK(desc->properties[6].name == "jump_speed");
     CHECK(desc->properties[0].name == "move_speed");
 }
 

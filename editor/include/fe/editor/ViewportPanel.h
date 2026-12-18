@@ -9,6 +9,8 @@
 #include "fe/editor/Viewport3D.h"
 #include "fe/rhi/Types.h"
 #include "fe/scene/Scene.h"
+#include "fe/scene/Transform.h"
+#include <vector>
 
 namespace fe {
 
@@ -106,6 +108,26 @@ private:
     // Draws the 2D path into the target and handles its interaction.
     void draw_2d(EditorContext& context, const Scene& display_scene, bool playing, const Vec2& avail,
                  const Vec2& image_origin);
+
+    enum class Tool { Move, Rotate, Scale };
+    struct GizmoNode {
+        Uuid id;
+        Transform initial;
+        Vec3 world;
+    };
+    void draw_gizmo(EditorContext& context, const Vec2& origin, bool three_d, const Camera3D* camera);
+    Tool tool_ = Tool::Move;
+    bool snapping_ = false;
+    float move_step_ = 1.0f;
+    float rotation_step_ = 15.0f;
+    float scale_step_ = 0.1f;
+    int gizmo_axis_ = -1;
+    bool gizmo_changed_ = false;
+    Vec3 gizmo_pivot_{};
+    Vec2 gizmo_press_{};
+    Vec2 gizmo_direction_{};
+    float gizmo_pixels_per_unit_ = 1.0f;
+    std::vector<GizmoNode> gizmo_nodes_;
 
     rhi::Device* device_ = nullptr;
     renderer2d::Renderer2D* renderer_ = nullptr;

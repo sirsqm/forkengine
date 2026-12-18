@@ -276,6 +276,7 @@ if(FE_BUILD_EDITOR)
       src/test_hierarchy_view_model.cpp
       src/test_asset_browser.cpp
       src/test_editor_context.cpp
+      src/test_editor_workflow.cpp
       src/test_file_dialog.cpp
       src/test_editor_scripts.cpp
       src/test_editor_script_modules.cpp
@@ -371,4 +372,15 @@ if(UNIX AND NOT APPLE)
   else()
     message(STATUS "GLES3 dialect test: EGL or GLESv2 not found, skipping")
   endif()
+endif()
+
+# Exercise the shipping tools against copies of the actual starter projects.
+if(TARGET fork_export AND TARGET fork_player)
+  add_test(NAME starter_projects_e2e
+    COMMAND ${CMAKE_COMMAND}
+      "-DEXPORTER=$<TARGET_FILE:fork_export>"
+      "-DPLAYER=$<TARGET_FILE:fork_player>"
+      "-DSOURCE=${CMAKE_SOURCE_DIR}/examples/templates"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/starter-e2e"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/starter_e2e.cmake")
 endif()

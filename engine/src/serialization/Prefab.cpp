@@ -110,6 +110,15 @@ void rewrite_node(json& node_json, const std::unordered_map<Uuid, Uuid>& remap) 
             }
         }
     }
+    if (node_json.contains("scripts")) {
+        for (auto& script : node_json["scripts"]) {
+            if (script.contains("properties")) {
+                auto& props = script["properties"];
+                for (auto& value : props)
+                    rewrite_reference(value, remap);
+            }
+        }
+    }
     if (node_json.contains("children")) {
         for (auto& child : node_json["children"]) {
             rewrite_node(child, remap);
@@ -138,7 +147,7 @@ Prefab Prefab::from_document(std::string name, std::string document) {
     return prefab;
 }
 
-Result<Node*> Prefab::instantiate(Scene& scene, ResourceManager* resources) {
+Result<Node*> Prefab::instantiate(Scene& scene, ResourceManager* resources, ScriptBinding* scripts) {
     if (!is_valid()) {
         return Error("prefab '" + name_ + "' has no definition to instantiate");
     }
@@ -163,7 +172,9 @@ Result<Node*> Prefab::instantiate(Scene& scene, ResourceManager* resources) {
     }
 
     const usize roots_before = scene.root_count();
-    if (Error error = scene::subtree_from_json(document.dump(), scene, resources, nullptr); error) {
+    if (Error error = scene::subtree_from_json(document.dump(), scene, resources, scripts); error) {
+        if (scripts != nullptr)
+            scripts->reset();
         // Leave the scene as it was: drop any root the failed read appended.
         while (scene.root_count() > roots_before) {
             (void)scene.remove_root(scene.roots().back().get());

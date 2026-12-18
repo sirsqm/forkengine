@@ -9,6 +9,8 @@
 
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace fe {
 
@@ -166,6 +168,10 @@ public:
     // a caller normally sets WindowDesc::icon rather than calling this.
     virtual void set_icon(const WindowIcon& icon);
 
+    // Desktop backends enqueue external file drops until the host drains them.
+    void note_file_drop(std::string path) { dropped_files_.push_back(std::move(path)); }
+    [[nodiscard]] std::vector<std::string> take_file_drops() { return std::exchange(dropped_files_, {}); }
+
     [[nodiscard]] InputState& input() noexcept { return input_; }
     [[nodiscard]] const InputState& input() const noexcept { return input_; }
 
@@ -264,6 +270,7 @@ private:
     // called from a destructor or before the vtable is established.
     const char* backend_name_ = "unknown";
     InputState input_{};
+    std::vector<std::string> dropped_files_;
     // The page-visibility transitions recorded but not yet drained by a host, as
     // a small ring: a hidden span that began and ended between frames is two
     // transitions, so they are queued rather than collapsed. See

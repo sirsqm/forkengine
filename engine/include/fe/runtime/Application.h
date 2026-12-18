@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "fe/systems/SceneTransition.h"
+
 #include "fe/core/FrameArena.h"
 #include "fe/core/Profiler.h"
 #include "fe/jobs/JobSystem.h"
@@ -168,6 +170,8 @@ public:
     [[nodiscard]] JobSystem* jobs() noexcept { return jobs_.get(); }
     [[nodiscard]] const JobSystem* jobs() const noexcept { return jobs_.get(); }
 
+    [[nodiscard]] SceneTransition& scene_transitions() noexcept { return transitions_; }
+
     // --- Gameplay actions --------------------------------------------------
     // The application owns one ActionMap and re-evaluates it once per frame from
     // the input snapshot, then hands it to every system through
@@ -233,6 +237,7 @@ private:
     void render_frame();
 
     Engine engine_;
+    SceneTransition transitions_;
     Engine::Config config_;
     Scene scene_;
     SceneSchedule schedule_;

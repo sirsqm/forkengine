@@ -19,6 +19,7 @@
 #include "fe/serialization/Operation.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 
 #include <array>
@@ -285,7 +286,10 @@ void draw_resource_row(const Property& property, void* component, EditContext& e
                        const std::vector<std::string>& path) {
     const bool is_script = edit.script != nullptr;
     const std::string current = property.resource_ref ? property.resource_ref(component) : std::string{};
-    sync(fields.scalar_label, fields.scalar_text, property.name, current);
+    const ImGuiID field_id = ImGui::GetID(property.name.c_str());
+    std::string& reference_text = fields.references[field_id];
+    if (ImGui::GetActiveID() != field_id)
+        reference_text = current;
 
     ImGui::Text("%s", property.name.c_str());
     if (property.resource && !property.resource->type_name.empty()) {
@@ -304,6 +308,14 @@ void draw_resource_row(const Property& property, void* component, EditContext& e
         if (resources == nullptr || edit.context == nullptr) {
             return;
         }
+        if (!reference.empty()) {
+            auto loaded = resources->load(reference);
+            if (!loaded || (property.resource && !property.resource->type_name.empty() &&
+                            property.resource->type_name != loaded.value()->type_name())) {
+                FE_LOG_WARN("Cannot assign resource '%s' to %s", reference.c_str(), property.name.c_str());
+                return;
+            }
+        }
         if (is_script) {
             edit.context->edit_script_resource(edit.node_id, edit.behaviour, path, reference);
             return;
@@ -313,14 +325,16 @@ void draw_resource_row(const Property& property, void* component, EditContext& e
         op.node_id = edit.node_id;
         op.component_id = edit.component_id;
         op.property_name = property.name;
+        op.path = path;
         op.reference = reference;
         edit.context->execute(std::make_unique<OperationCommand>(std::move(op), resources));
     };
 
     // The text field seeds from the current key and, on commit, routes the typed
     // reference through the operation (an empty string clears the slot).
-    if (ImGui::InputTextWithHint(property.name.c_str(), "guid:... or tex:assets/...", &fields.scalar_text)) {
-        commit_resource(fields.scalar_text);
+    if (ImGui::InputTextWithHint(property.name.c_str(), "guid:... or tex:assets/...", &reference_text,
+                                 ImGuiInputTextFlags_EnterReturnsTrue)) {
+        commit_resource(reference_text);
     }
     end_gesture_if_finished(edit);
 
@@ -440,13 +454,27 @@ void draw_leaf(const Property& property, void* component, EditContext& edit, Tex
     case ValueKind::String:
         draw_string_row(property, component, edit, fields, path);
         return;
-    case ValueKind::Uuid:
-        // Read-only this milestone: an identity field is not retyped by hand,
-        // and editing it has scene-wide consequences.
-        ImGui::Text("%s", property.name.c_str());
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s", format_value(property.getter(component)).c_str());
+    case ValueKind::Uuid: {
+        std::string id = format_value(property.getter(component));
+        if (ImGui::InputText(property.name.c_str(), &id, ImGuiInputTextFlags_EnterReturnsTrue)) {
+            Uuid parsed;
+            if (Uuid::try_parse(id, parsed) &&
+                (parsed.is_nil() || (edit.context && edit.context->scene().find_node(parsed))))
+                commit(edit, path, Value{parsed});
+            else
+                FE_LOG_WARN("Invalid or missing node reference: %s", id.c_str());
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("FE_NODE_ID")) {
+                Uuid parsed;
+                const std::string text(static_cast<const char*>(payload->Data), static_cast<usize>(payload->DataSize));
+                if (Uuid::try_parse(text, parsed))
+                    commit(edit, path, Value{parsed});
+            }
+            ImGui::EndDragDropTarget();
+        }
         return;
+    }
     case ValueKind::ResourceRef:
         draw_resource_row(property, component, edit, fields, path);
         return;
@@ -578,6 +606,7 @@ void InspectorPanel::draw(EditorContext& context) {
             ImGui::SameLine();
             if (ImGui::SmallButton("Remove##remove_script")) {
                 catalog.detach(node->id());
+                context.mark_dirty();
             }
         }
         if (const ScriptDesc* desc = catalog.desc_of(node->id())) {
@@ -615,7 +644,8 @@ void InspectorPanel::draw(EditorContext& context) {
             if (ImGui::MenuItem(behaviour.c_str())) {
                 if (Error error = catalog.attach(*node, behaviour)) {
                     FE_LOG_WARN("editor: could not attach '%s': %s", behaviour.c_str(), error.message().c_str());
-                }
+                } else
+                    context.mark_dirty();
             }
         }
         ImGui::EndPopup();

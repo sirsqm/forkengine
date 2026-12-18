@@ -49,12 +49,14 @@
 #include "fe/runtime/AudioListenerSystem.h"
 #include "fe/scene/Scene.h"
 #include "fe/scene/Tilemap.h"
+#include "fe/script/SceneLoader.h"
 #include "fe/script/ScriptBinding.h"
 #include "fe/script/ScriptHost.h"
 #include "fe/script/ScriptLibrary.h"
 #include "fe/script/ScriptRegistry.h"
 #include "fe/script/ScriptSystem.h"
 #include "fe/serialization/SceneSerializer.h"
+#include "fe/systems/Camera2DFollowSystem.h"
 #include "fe/systems/SceneSchedule.h"
 #include "fe/systems/TilemapAnimationSystem.h"
 #include "fe/vfx/ParticleEmitter3D.h"
@@ -296,9 +298,7 @@ protected:
         // reads the extracted UVs. Added only when the scene holds a tilemap,
         // for the same reason physics and navigation are conditional; the
         // system itself is a no-op on a map with no animations.
-        if (scene_has_component<fe::Tilemap>()) {
-            schedule().add_system<fe::TilemapAnimationSystem>();
-        }
+        schedule().add_system<fe::TilemapAnimationSystem>();
 
         // Physics runs only for the dimensions the scene actually uses. A 2D game
         // must not pay for a 3D broad phase (or the reverse), and the player is
@@ -310,12 +310,8 @@ protected:
         // rigid bodies were inert, so an exported 3D game could draw but nothing
         // could move or collide. The editor's play mode always had this (it adds
         // both systems in PlaySession); a shipped build did not.
-        if (scene_has_component<fe::physics3d::Collider3D>()) {
-            schedule().add_system<fe::physics3d::Physics3DSystem>();
-        }
-        if (scene_has_component<fe::physics2d::Collider2D>()) {
-            schedule().add_system<fe::physics2d::Physics2DSystem>();
-        }
+        schedule().add_system<fe::physics3d::Physics3DSystem>();
+        schedule().add_system<fe::physics2d::Physics2DSystem>();
 
         // Navigation runs after physics and after the scripts, so an AI behaviour
         // that set a goal this frame is routed this frame against the world the
@@ -323,20 +319,16 @@ protected:
         // for the same reason the physics systems are conditional: a game with no
         // AI must not pay for a pathfinder. A 2D agent is routed on the tilemap
         // grid, a 3D one on the collider voxel grid, and a scene may hold both.
-        if (scene_has_component<fe::nav::NavAgent2D>()) {
-            schedule().add_system<fe::nav::NavigationSystem2D>();
-        }
-        if (scene_has_component<fe::nav::NavAgent3D>()) {
-            schedule().add_system<fe::nav::NavigationSystem3D>();
-        }
+        schedule().add_system<fe::nav::NavigationSystem2D>();
+        schedule().add_system<fe::nav::NavigationSystem3D>();
 
         // Particles run after the motion systems, so an emitter on a moving node
         // emits from where the node is this frame rather than where it was. Added
         // only when the scene has an emitter, for the same reason as physics and
         // nav: a scene with none must not pay for the traversal every frame.
-        if (scene_has_component<fe::ParticleEmitter3D>()) {
-            schedule().add_system<fe::ParticleSystem>();
-        }
+        schedule().add_system<fe::ParticleSystem>();
+
+        schedule().add_system<fe::Camera2DFollowSystem>();
 
         // Audio, last so a cue a script or a behaviour fired this frame is mixed
         // this frame rather than a frame late. This is the same shape the
@@ -367,6 +359,16 @@ protected:
 
     void on_update(fe::f32 delta_time) override {
         (void)delta_time;
+        const std::string next = scene_transitions().take();
+        if (!next.empty()) {
+            if (fe::Error error =
+                    fe::script::replace_scene(next, scene(), host_, library_.registry(), &engine().resources());
+                error) {
+                FE_LOG_ERROR("fork_player: scene transition failed: %s", error.message().c_str());
+            } else {
+                options_.scene = next;
+            }
+        }
         ++frame_count_;
         // A bounded interactive run stops through the same door a window close
         // does: request_exit(), which step_frame() (and so run()) tests at the top

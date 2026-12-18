@@ -9,6 +9,10 @@
 #include <string>
 #include <vector>
 
+namespace fe {
+class ResourceManager;
+}
+
 namespace fe::script {
 
 // Persists a scene's gameplay scripts through the scene serializer's
@@ -32,7 +36,8 @@ namespace fe::script {
 // while reading.
 class ScriptBinding final : public serialization::ScriptBinding {
 public:
-    ScriptBinding(ScriptHost& host, const ScriptRegistry& registry) : host_(&host), registry_(&registry) {}
+    ScriptBinding(ScriptHost& host, const ScriptRegistry& registry, ResourceManager* resources = nullptr)
+        : resources_(resources), host_(&host), registry_(&registry) {}
 
     // Writes the behaviour and properties of each script bound to `node`. Does
     // nothing when the node has no script, so an unscripted scene keeps the
@@ -59,6 +64,7 @@ private:
         nlohmann::json properties;
     };
 
+    ResourceManager* resources_;
     ScriptHost* host_;
     const ScriptRegistry* registry_;
     std::vector<Pending> pending_;

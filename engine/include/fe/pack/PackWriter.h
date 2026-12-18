@@ -6,7 +6,9 @@
 #include "fe/pack/PackFile.h"
 #include "fe/resources/AssetDatabase.h"
 
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fe::pack {
@@ -33,6 +35,9 @@ struct PackOptions {
     // ("assets/hero.png") without re-deriving the join. Ignored when `prune` is
     // false.
     std::vector<std::string> include;
+
+    // Additional project scenes, as pack key and filesystem path pairs.
+    std::vector<std::pair<std::string, std::string>> scenes;
 
     // The per-entry codec. `None` (default) stores every payload raw and writes
     // the pack byte for byte as before compression existed. `Fast`/`Best`

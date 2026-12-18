@@ -1,6 +1,7 @@
 // Copyright (c) 2026 sqm
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <chrono>
 
 #include "fe/core/Types.h"
 #include "fe/editor/EditorContext.h"
@@ -46,6 +47,9 @@ public:
         // A scene file to open at startup; empty opens the project's startup
         // scene, or a built-in example scene when there is no project.
         std::string scene_to_open;
+        // Optional hidden-render inspection output and initial selection.
+        std::string capture_path;
+        std::string select_node;
         // Gameplay module shared libraries to load before any scene opens, so a
         // scene that records a behaviour by name can attach it (ADR-0061). Each
         // is watched for a rebuild and hot-reloaded while the editor runs
@@ -160,6 +164,7 @@ private:
     FileRequest pending_file_request_ = FileRequest::None;
     bool initialized_ = false;
     u32 frame_ = 0;
+    std::chrono::steady_clock::time_point next_autosave_ = std::chrono::steady_clock::now() + std::chrono::seconds(30);
 };
 
 } // namespace fe::editor

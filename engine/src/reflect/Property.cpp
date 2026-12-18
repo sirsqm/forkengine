@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "fe/reflect/Property.h"
 
+#include <cmath>
 #include <string>
 
 namespace fe::reflect {
@@ -33,6 +34,10 @@ std::optional<Value> read_property(const Property& property, const void* object)
 }
 
 bool write_property(const Property& property, void* object, const Value& value) {
+    if (object == nullptr)
+        return false;
+    if (const auto* number = std::get_if<f64>(&value); number && !std::isfinite(*number))
+        return false;
     if (!property.setter) {
         return false;
     }

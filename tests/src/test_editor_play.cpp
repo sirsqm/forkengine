@@ -138,8 +138,10 @@ TEST_CASE("play-in-editor renders the play copy through the embedded engine") {
     REQUIRE(drawn);
     CHECK(drawn.value() == 1); // One sprite in the play copy.
 
-    std::vector<u8> pixels(64U * 64U * 4U, 0);
-    context.engine.device().read_pixels(32, 32, 1, 1, std::span<u8>(pixels.data(), pixels.size()));
+    std::vector<u8> pixels(4, 0);
+    const auto width = context.engine.window().framebuffer_width();
+    const auto height = context.engine.window().framebuffer_height();
+    context.engine.device().read_pixels(width / 2, height / 2, 1, 1, std::span<u8>(pixels.data(), pixels.size()));
     context.engine.device().end_frame();
 
     const Pixel centre{pixels[0], pixels[1], pixels[2], pixels[3]};

@@ -8,9 +8,12 @@
 #include "fe/reflect/Property.h"
 #include "fe/resources/ResourceManager.h"
 
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // Helpers for describing a component's properties.
@@ -62,12 +65,17 @@ template <typename T>
         return false;
     } else if constexpr (std::is_integral_v<T>) {
         if (const auto* p = std::get_if<i64>(&value)) {
+            if (!std::in_range<T>(*p))
+                return false;
             out = static_cast<T>(*p);
             return true;
         }
         return false;
     } else if constexpr (std::is_floating_point_v<T>) {
         if (const auto* p = std::get_if<f64>(&value)) {
+            if (!std::isfinite(*p) || *p > static_cast<f64>(std::numeric_limits<T>::max()) ||
+                *p < static_cast<f64>(std::numeric_limits<T>::lowest()))
+                return false;
             out = static_cast<T>(*p);
             return true;
         }

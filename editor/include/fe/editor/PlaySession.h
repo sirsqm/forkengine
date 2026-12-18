@@ -4,15 +4,19 @@
 
 #include "fe/core/Error.h"
 #include "fe/core/Types.h"
+#include "fe/platform/InputActions.h"
 #include "fe/runtime/Engine.h"
 #include "fe/scene/Node.h"
 #include "fe/scene/Scene.h"
+#include "fe/script/ScriptHost.h"
 #include "fe/systems/FrameContext.h"
 #include "fe/systems/SceneSchedule.h"
+#include "fe/systems/SceneTransition.h"
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace fe {
@@ -25,6 +29,8 @@ class AudioDevice;
 } // namespace fe
 
 namespace fe::editor {
+
+class ScriptCatalog;
 
 // Play-in-editor: runs a *copy* of the authored scene against the editor's own
 // embedded `Engine`, so the game sees the real runtime while the editor keeps
@@ -76,7 +82,8 @@ public:
     // Copies `authored_scene` into `out` using the registered factories without
     // touching any engine. Exposed so the copy can be tested headlessly and
     // reused by a viewport. `out` is cleared first.
-    void copy_scene(const Scene& authored_scene, Scene& out) const;
+    void copy_scene(const Scene& authored_scene, Scene& out,
+                    std::unordered_map<Uuid, Uuid>* identities = nullptr) const;
 
     // Enters the `Playing` state and copies `authored_scene` into the play
     // scene. Fails if already playing. The caller passes the engine whose frames
@@ -88,7 +95,8 @@ public:
     // rendering. A caller that wants a custom set may clear `schedule()` and add
     // its own; later `start()` calls leave whatever is registered in place, so
     // editor-added systems survive a play/stop cycle.
-    [[nodiscard]] Error start(const Scene& authored_scene);
+    [[nodiscard]] Error start(const Scene& authored_scene, const ScriptCatalog* scripts = nullptr,
+                              ResourceManager* resources = nullptr, std::string scene_base = {});
 
     // Advances the play simulation by one fixed step, without an engine or a
     // GPU: runs the schedule's systems over the play scene with `context`. This
@@ -113,6 +121,7 @@ public:
     void stop();
 
     [[nodiscard]] bool is_playing() const noexcept { return state_ == State::Playing; }
+    [[nodiscard]] const ScriptDiagnostics& script_diagnostics() const noexcept { return play_scripts_.diagnostics(); }
 
     // The live play scene. Read-only: the editor must not author into it while
     // playing.
@@ -124,6 +133,9 @@ public:
     // the reference is stable for the session's lifetime.
     [[nodiscard]] SceneSchedule& schedule() noexcept { return schedule_; }
     [[nodiscard]] const SceneSchedule& schedule() const noexcept { return schedule_; }
+
+    [[nodiscard]] ActionMap& actions() noexcept { return actions_; }
+    void reset_actions();
 
     [[nodiscard]] u32 frames_played() const noexcept { return frames_played_; }
     [[nodiscard]] usize last_sprite_count() const noexcept { return last_sprite_count_; }
@@ -163,8 +175,14 @@ private:
         ComponentFactory factory;
     };
 
+    SceneTransition transitions_;
+    const ScriptCatalog* catalog_ = nullptr;
+    ResourceManager* resources_ = nullptr;
+    std::string scene_base_;
     State state_ = State::Stopped;
     Scene play_scene_{};
+    ScriptHost play_scripts_{};
+    ActionMap actions_{};
     // The audio device is declared before the schedule so it is destroyed
     // *after* it: the schedule owns the AudioSystem, which holds a raw pointer to
     // the device, so the device must outlive the system that plays into it.
