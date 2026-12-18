@@ -60,6 +60,7 @@ void register_tilemap(Registry& registry) {
     desc.factory = [] { return std::unique_ptr<Component>(std::make_unique<Tilemap>()); };
 
     desc.properties.push_back(make_vector_group<Tilemap, Vec2>("tile_size", &Tilemap::tile_size, "Vec2", {"x", "y"}));
+    desc.properties.push_back(make_vector_group<Tilemap, Vec2>("offset", &Tilemap::offset, "Vec2", {"x", "y"}));
     desc.properties.push_back(
         with_color(make_vector_group<Tilemap, Vec4>("color", &Tilemap::color, "Vec4", {"r", "g", "b", "a"})));
     desc.properties.push_back(make_scalar<Tilemap, i32>("layer", &Tilemap::layer, ValueKind::Int, &defaults));

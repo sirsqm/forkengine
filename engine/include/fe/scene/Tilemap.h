@@ -82,6 +82,13 @@ public:
     // tileset with mixed tile sizes is not this cut.
     Vec2 tile_size{16.0f, 16.0f};
 
+    // Shifts every drawn cell by this many units within the node's local space,
+    // so a parallax background scrolls without a second node or a script that
+    // rewrites the grid. The node's own transform still applies to the shifted
+    // tiles, and the default zero leaves the extracted cells exactly where the
+    // grid puts them.
+    Vec2 offset{0.0f, 0.0f};
+
     // Tint multiplied with every tile.
     Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
 

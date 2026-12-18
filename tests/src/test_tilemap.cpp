@@ -231,6 +231,7 @@ TEST_CASE("the tilemap type is registered with a grid property") {
     REQUIRE(type != nullptr);
 
     const reflect::Property* grid = nullptr;
+    const reflect::Property* offset = nullptr;
     bool has_texture = false;
     bool has_tile_size = false;
     for (const auto& property : type->properties) {
@@ -240,12 +241,28 @@ TEST_CASE("the tilemap type is registered with a grid property") {
             has_texture = true;
         } else if (property.name == "tile_size") {
             has_tile_size = true;
+        } else if (property.name == "offset") {
+            offset = &property;
         }
     }
     REQUIRE(grid != nullptr);
     CHECK(grid->value_kind == reflect::ValueKind::String);
     CHECK(has_texture);
     CHECK(has_tile_size);
+
+    // The draw offset is a Vec2 group, so a scene file carries a parallax
+    // layer's scroll like any other authored number.
+    REQUIRE(offset != nullptr);
+    CHECK(offset->is_group());
+    REQUIRE(offset->members.size() == 2);
+    auto offset_component = type->factory();
+    REQUIRE(offset_component != nullptr);
+    REQUIRE(offset->members[0].setter(offset_component.get(), reflect::Value{3.0}));
+    REQUIRE(offset->members[1].setter(offset_component.get(), reflect::Value{-4.0}));
+    const auto* offset_map = static_cast<const Tilemap*>(offset_component.get());
+    REQUIRE(offset_map != nullptr);
+    CHECK(offset_map->offset.x == doctest::Approx(3.0f));
+    CHECK(offset_map->offset.y == doctest::Approx(-4.0f));
 
     // A fresh component produces a valid, parseable grid document.
     auto component = type->factory();
@@ -329,6 +346,75 @@ TEST_CASE("a tile's world position follows the top-left origin convention") {
     const Vec3 bottom_right = transform_point(instances[3].world, Vec3{});
     CHECK(bottom_right.x == doctest::Approx(115.0f));
     CHECK(bottom_right.y == doctest::Approx(35.0f));
+}
+
+TEST_CASE("a tilemap's draw offset shifts every extracted cell and a zero offset changes nothing") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 64, 32);
+
+    Scene scene;
+    Node* node = scene.create_node("Background");
+    auto* map = node->add_component<Tilemap>();
+    map->texture = texture;
+    map->columns = 4;
+    map->rows = 2;
+    map->tile_size = Vec2{10.0f, 10.0f};
+    map->resize(2, 2, 0);
+    node->transform().position = Vec3{100.0f, 50.0f, 0.0f};
+
+    // The default offset is zero, so every cell sits exactly where the grid puts
+    // it: the extracted matrix is the node's world matrix composed with the
+    // cell's own local offset, bit for bit.
+    std::vector<render::SpriteInstance> baseline;
+    render::extract_tiles(scene, baseline);
+    REQUIRE(baseline.size() == 4);
+    const Mat4 node_world = node->world_matrix();
+    for (u32 y = 0; y < 2; ++y) {
+        for (u32 x = 0; x < 2; ++x) {
+            const Mat4 expected = node_world * Mat4::translation(Vec3{(static_cast<f32>(x) + 0.5f) * 10.0f,
+                                                                      -(static_cast<f32>(y) + 0.5f) * 10.0f, 0.0f});
+            const Mat4& actual = baseline[y * 2 + x].world;
+            for (usize i = 0; i < 16; ++i) {
+                CHECK(actual.m[i] == expected.m[i]);
+            }
+        }
+    }
+
+    // A non-zero offset slides every cell by that much, and touches neither the
+    // grid nor the node's own transform.
+    map->offset = Vec2{7.0f, -3.0f};
+    std::vector<render::SpriteInstance> shifted;
+    render::extract_tiles(scene, shifted);
+    REQUIRE(shifted.size() == baseline.size());
+    for (usize i = 0; i < shifted.size(); ++i) {
+        const Vec3 before = transform_point(baseline[i].world, Vec3{});
+        const Vec3 after = transform_point(shifted[i].world, Vec3{});
+        CHECK(after.x == doctest::Approx(before.x + 7.0f));
+        CHECK(after.y == doctest::Approx(before.y - 3.0f));
+        CHECK(after.z == doctest::Approx(before.z));
+    }
+    CHECK(map->at(0, 0) == 0);
+    CHECK(node->transform().position.x == doctest::Approx(100.0f));
+    CHECK(node->transform().position.y == doctest::Approx(50.0f));
+
+    // The offset is applied inside the node's space, so the node's rotation
+    // turns it: a quarter turn sends the +X offset to +Y in world space.
+    node->transform().rotation = Vec3{0.0f, 0.0f, 1.5707963267948966f};
+    map->resize(1, 1, 0);
+    map->offset = Vec2{0.0f, 0.0f};
+    std::vector<render::SpriteInstance> unrotated_offset;
+    render::extract_tiles(scene, unrotated_offset);
+    REQUIRE(unrotated_offset.size() == 1);
+    map->offset = Vec2{1.0f, 0.0f};
+    std::vector<render::SpriteInstance> turned;
+    render::extract_tiles(scene, turned);
+    REQUIRE(turned.size() == 1);
+    const Vec3 before_turn = transform_point(unrotated_offset[0].world, Vec3{});
+    const Vec3 after_turn = transform_point(turned[0].world, Vec3{});
+    CHECK(after_turn.x - before_turn.x == doctest::Approx(0.0f).epsilon(0.001));
+    CHECK(after_turn.y - before_turn.y == doctest::Approx(1.0f));
 }
 
 TEST_CASE("a tile's UV comes from its cell in the tileset") {

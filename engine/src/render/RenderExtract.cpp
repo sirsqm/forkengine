@@ -128,7 +128,10 @@ void flatten_nodes(const Scene& scene, std::vector<const Node*>& out) {
     out = SpriteInstance{};
     out.texture = &texture->texture();
     out.tilemap = &map;
-    out.world = node_world * Mat4::translation(Vec3{local_x, local_y, 0.0f});
+    // The draw offset slides the whole map within the node's space, so a layer
+    // scrolls without the grid changing; a zero offset adds nothing, which keeps
+    // the default map's instances identical.
+    out.world = node_world * Mat4::translation(Vec3{local_x + map.offset.x, local_y + map.offset.y, 0.0f});
     out.size = map.tile_size;
     // The authored cell is a tile *slot*: an animated slot draws whichever
     // frame the playback clock has reached. A map with no animation resolves to
