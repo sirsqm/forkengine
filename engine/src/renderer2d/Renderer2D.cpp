@@ -283,6 +283,21 @@ Result<usize> Renderer2D::render(rhi::Device& device, const Scene& scene, u32 vi
     return draw(device, scene, viewport_width, viewport_height, instances);
 }
 
+Result<usize> Renderer2D::render_with_camera(rhi::Device& device, const Scene& scene, u32 viewport_width,
+                                             u32 viewport_height, const Camera2D& camera, JobSystem* jobs) {
+    FE_CHECK(shader_ != nullptr);
+    FE_CHECK(vertex_buffer_ != nullptr);
+    FE_CHECK(index_buffer_ != nullptr);
+    FE_CHECK(viewport_width > 0 && viewport_height > 0);
+
+    const Mat4 projection = camera.view_projection(viewport_width, viewport_height);
+    std::vector<render::SpriteInstance> instances;
+    extract(scene, instances, jobs);
+    const Frustum frustum = Frustum::from_view_projection(projection);
+    last_culled_ = static_cast<u32>(cull(instances, &frustum, jobs));
+    return submit(device, instances, projection, /*sort_by_texture=*/true);
+}
+
 Result<usize> Renderer2D::render(rhi::Device& device, const Scene& scene, u32 viewport_width, u32 viewport_height,
                                  FrameArena& arena, JobSystem* jobs) {
     FE_CHECK(shader_ != nullptr);

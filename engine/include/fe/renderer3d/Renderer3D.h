@@ -193,9 +193,10 @@ public:
     //
     // Returns the number of mesh instances drawn, or the first error a pass
     // reports.
+    // An optional caller-owned camera overrides scene camera selection for this frame.
     [[nodiscard]] Result<usize> render_frame(rhi::Device& device, const Scene& scene, u32 viewport_width,
                                              u32 viewport_height, const PostProcessSettings& settings = {},
-                                             JobSystem* jobs = nullptr);
+                                             JobSystem* jobs = nullptr, const Camera3D* camera_override = nullptr);
 
     // The post-processing chain this renderer drives. Exposed so a caller can
     // inspect `pass_count()` and so tests can assert the chain ran.

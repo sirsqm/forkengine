@@ -28,6 +28,21 @@ namespace {
     return decorated;
 }
 
+// Load a distinct file so a compiler can replace the original image on Windows.
+[[nodiscard]] Error make_shadow_copy(std::string_view source, std::string& path, std::shared_ptr<std::string>& owner) {
+    path = std::string(source) + "." + Uuid::generate().to_string() + fs::extension(source);
+    if (Error error = fs::copy_file(source, path); error) {
+        return error;
+    }
+    owner = std::shared_ptr<std::string>(new std::string(path), [](std::string* file) {
+        std::error_code ignored;
+        const auto* bytes = reinterpret_cast<const char8_t*>(file->data());
+        std::filesystem::remove(std::filesystem::path(std::u8string(bytes, file->size())), ignored);
+        delete file;
+    });
+    return Error::none();
+}
+
 } // namespace
 
 ScriptLibrary::~ScriptLibrary() {
@@ -40,7 +55,7 @@ ScriptLibrary::~ScriptLibrary() {
     modules_.clear();
 }
 
-Error ScriptLibrary::load_module(std::string_view path) {
+Error ScriptLibrary::load_module(std::string_view path, bool shadow_copy) {
     if (path.empty()) {
         return Error("ScriptLibrary::load_module: empty path");
     }
@@ -51,7 +66,13 @@ Error ScriptLibrary::load_module(std::string_view path) {
     }
 
     Module module;
-    Error error = open_module(resolved, module, registry_);
+    std::string load_path = resolved;
+    if (shadow_copy) {
+        if (Error error = make_shadow_copy(resolved, load_path, module.shadow); error) {
+            return error;
+        }
+    }
+    Error error = open_module(load_path, module, registry_);
     if (error) {
         return error;
     }
@@ -88,18 +109,9 @@ Error ScriptLibrary::reload_module(ScriptHost& host, std::string_view module_id,
     if (new_image_path.empty()) {
         // A distinct filename makes the OS loader map the rebuilt image even
         // while the previous image is still live.
-        const std::string extension = fs::extension(image_path);
-        load_path = image_path + "." + Uuid::generate().to_string() + extension;
-        Error copy_error = fs::copy_file(image_path, load_path);
-        if (copy_error) {
+        if (Error copy_error = make_shadow_copy(image_path, load_path, module.shadow); copy_error) {
             return copy_error;
         }
-        module.shadow = std::shared_ptr<std::string>(new std::string(load_path), [](std::string* path) {
-            std::error_code ignored;
-            const auto* bytes = reinterpret_cast<const char8_t*>(path->data());
-            std::filesystem::remove(std::filesystem::path(std::u8string(bytes, path->size())), ignored);
-            delete path;
-        });
     }
     Error error = open_module(load_path, module, staged);
     if (error) {

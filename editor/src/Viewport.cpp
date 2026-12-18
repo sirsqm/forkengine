@@ -50,50 +50,41 @@ void Viewport::world_view(const Camera2D& camera, Vec2& out_centre, Vec2& out_ha
     out_half_extent = half_extent_for(camera, width_, height_);
 }
 
+Vec3 Viewport::local_position(const Node& node, const Vec3& world) noexcept {
+    return node.parent() != nullptr ? transform_point(inverse(node.parent()->world_matrix()), world) : world;
+}
+
 Vec2 Viewport::screen_to_world(const Camera2D& camera, const Vec2& screen_point) const noexcept {
     if (width_ == 0 || height_ == 0) {
-        return Vec2{0.0f, 0.0f};
+        return {};
     }
-    Vec2 centre;
-    Vec2 half;
-    world_view(camera, centre, half);
-    const f32 zoom = camera.zoom > 0.0f ? camera.zoom : 1.0f;
-
-    // Screen X grows right and world X grows right; screen Y grows down and
-    // world Y grows up, so the vertical offset flips sign. This is the inverse
-    // of Camera2D's orthographic mapping.
-    const f32 world_x = centre.x + (screen_point.x - static_cast<f32>(width_) * 0.5f) / zoom;
-    const f32 world_y = centre.y - (screen_point.y - static_cast<f32>(height_) * 0.5f) / zoom;
-    return Vec2{world_x, world_y};
+    const Vec3 clip{2.0f * screen_point.x / static_cast<f32>(width_) - 1.0f,
+                    1.0f - 2.0f * screen_point.y / static_cast<f32>(height_), 0.0f};
+    const Vec3 world = transform_point(inverse(camera.view_projection(width_, height_)), clip);
+    return {world.x, world.y};
 }
 
 void Viewport::pan_by_pixels(Camera2D& camera, const Vec2& mouse_delta) noexcept {
-    if (camera.node() == nullptr) {
+    if (camera.node() == nullptr || width_ == 0 || height_ == 0) {
         return;
     }
-    const f32 zoom = camera.zoom > 0.0f ? camera.zoom : 1.0f;
-    Transform& transform = camera.node()->transform();
-    // Move the camera opposite to the drag so the world tracks the cursor.
-    transform.position.x -= mouse_delta.x / zoom;
-    transform.position.y += mouse_delta.y / zoom;
+    const Vec2 before = screen_to_world(camera, Vec2{});
+    const Vec2 after = screen_to_world(camera, mouse_delta);
+    const Vec3 centre = transform_point(camera.node()->world_matrix(), Vec3{});
+    camera.node()->transform().position =
+        local_position(*camera.node(), centre + Vec3{before.x - after.x, before.y - after.y, 0.0f});
 }
 
 void Viewport::zoom_at_cursor(Camera2D& camera, const Vec2& cursor, f32 scroll) noexcept {
     if (camera.node() == nullptr || scroll == 0.0f || width_ == 0 || height_ == 0) {
         return;
     }
-
-    // The world point under the cursor before the zoom, from the *old* zoom.
-    const Vec2 anchor_world = screen_to_world(camera, cursor);
-
-    const f32 new_zoom = std::clamp(camera.zoom * std::pow(kZoomPerNotch, scroll), kMinZoom, kMaxZoom);
-
-    // Solve for the camera centre that puts `anchor_world` back under the
-    // cursor at the new zoom, so the view does not jump.
-    Transform& transform = camera.node()->transform();
-    transform.position.x = anchor_world.x - (cursor.x - static_cast<f32>(width_) * 0.5f) / new_zoom;
-    transform.position.y = anchor_world.y + (cursor.y - static_cast<f32>(height_) * 0.5f) / new_zoom;
-    camera.zoom = new_zoom;
+    const Vec2 before = screen_to_world(camera, cursor);
+    camera.set_zoom(std::clamp(camera.clamped_zoom() * std::pow(kZoomPerNotch, scroll), kMinZoom, kMaxZoom));
+    const Vec2 after = screen_to_world(camera, cursor);
+    const Vec3 centre = transform_point(camera.node()->world_matrix(), Vec3{});
+    camera.node()->transform().position =
+        local_position(*camera.node(), centre + Vec3{before.x - after.x, before.y - after.y, 0.0f});
 }
 
 Vec2 Viewport::drag_to_world_delta(const Camera2D& camera, const Vec2& mouse_delta) const noexcept {
@@ -207,15 +198,14 @@ void Viewport::world_bounds_to_screen(const Camera2D& camera, const Vec2& min, c
     if (out_quad.size() < 4) {
         return;
     }
-    Vec2 centre;
-    Vec2 half;
-    world_view(camera, centre, half);
-    const f32 zoom = camera.zoom > 0.0f ? camera.zoom : 1.0f;
-
+    if (width_ == 0 || height_ == 0) {
+        return;
+    }
+    const Mat4 projection = camera.view_projection(width_, height_);
     const auto to_screen = [&](const Vec2& world) {
-        const f32 sx = (world.x - centre.x) * zoom + static_cast<f32>(width_) * 0.5f;
-        const f32 sy = static_cast<f32>(height_) * 0.5f - (world.y - centre.y) * zoom;
-        return Vec2{sx, sy};
+        const Vec3 clip = transform_point(projection, Vec3{world.x, world.y, 0.0f});
+        return Vec2{(clip.x + 1.0f) * 0.5f * static_cast<f32>(width_),
+                    (1.0f - clip.y) * 0.5f * static_cast<f32>(height_)};
     };
 
     out_quad[0] = to_screen(Vec2{min.x, min.y});

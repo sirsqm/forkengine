@@ -14,10 +14,12 @@
 #include "fe/scene/Scene.h"
 #include "fe/scene/Transform.h"
 #include "fe/scene3d/Camera3D.h"
+#include "fe/scene3d/MeshRenderer3D.h"
 #include "fe/serialization/Operation.h"
 
 #include "imgui.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -54,29 +56,6 @@ constexpr f32 kDragThresholdPixels = 3.0f;
     return kWindowClear;
 }
 
-// The scene's active 3D camera as a mutable pointer, so the viewport rig can
-// write its transform. `Renderer3D::find_active_camera` returns a const pointer
-// (the renderer only reads it); the editor owns the scene and needs to move the
-// camera, so it resolves the same camera by the same rule (first primary, else
-// first found) but through the mutable `Node::get_component`.
-[[nodiscard]] Camera3D* find_editable_camera(Scene& scene) noexcept {
-    Camera3D* first = nullptr;
-    Camera3D* first_primary = nullptr;
-    scene.for_each_node([&](Node& node) {
-        Camera3D* camera = node.get_component<Camera3D>();
-        if (camera == nullptr) {
-            return;
-        }
-        if (first == nullptr) {
-            first = camera;
-        }
-        if (first_primary == nullptr && camera->primary) {
-            first_primary = camera;
-        }
-    });
-    return first_primary != nullptr ? first_primary : first;
-}
-
 // Resolves the context's mode against the scene: `Auto` is 3D when the scene has
 // a 3D camera, otherwise 2D.
 [[nodiscard]] bool wants_3d(ViewportMode mode, const Scene& scene) noexcept {
@@ -88,7 +67,15 @@ constexpr f32 kDragThresholdPixels = 3.0f;
     case ViewportMode::Auto:
         break;
     }
-    return renderer3d::Renderer3D::find_active_camera(scene) != nullptr;
+    if (renderer3d::Renderer3D::find_active_camera(scene) != nullptr) {
+        return true;
+    }
+    if (renderer2d::Renderer2D::find_active_camera(scene) != nullptr) {
+        return false;
+    }
+    bool has_mesh = false;
+    scene.for_each_node([&](Node& node) { has_mesh = has_mesh || node.get_component<MeshRenderer3D>() != nullptr; });
+    return has_mesh;
 }
 
 // The twelve edges of an AABB as pairs of corner indices, for drawing a
@@ -100,6 +87,11 @@ constexpr int kBoxEdges[12][2] = {
 };
 
 } // namespace
+
+ViewportPanel::ViewportPanel() {
+    editor_camera_2d_ = camera_scene_.create_node("Editor 2D camera")->add_component<Camera2D>();
+    editor_camera_3d_ = camera_scene_.create_node("Editor 3D camera")->add_component<Camera3D>();
+}
 
 ViewportPanel::~ViewportPanel() {
     // Release the target here as well as in shutdown(), because a panel can be
@@ -164,7 +156,19 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
     // the window's, so the ImGui draw below is not offset.
     device_->bind_render_target(target_.get());
     target_->clear(scene_clear_2d(display_scene));
-    auto rendered = renderer_->render(*device_, display_scene, target_width_, target_height_);
+    if (!playing && !camera_2d_seeded_) {
+        if (const Camera2D* authored = renderer2d::Renderer2D::find_active_camera(display_scene); authored != nullptr) {
+            if (authored->node() != nullptr) {
+                editor_camera_2d_->node()->transform().position =
+                    transform_point(authored->node()->world_matrix(), Vec3{});
+            }
+            editor_camera_2d_->set_zoom(authored->clamped_zoom() > 0.0f ? authored->clamped_zoom() : 1.0f);
+        }
+        camera_2d_seeded_ = true;
+    }
+    auto rendered = playing ? renderer_->render(*device_, display_scene, target_width_, target_height_)
+                            : renderer_->render_with_camera(*device_, display_scene, target_width_, target_height_,
+                                                            *editor_camera_2d_);
     device_->bind_render_target(nullptr);
     if (!rendered) {
         FE_LOG_ERROR("editor: viewport render failed: %s", rendered.error().message().c_str());
@@ -178,10 +182,26 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
 
     const bool image_hovered = ImGui::IsItemHovered();
 
-    // --- Camera pan and zoom (authored scene only) ---------------------
+    // --- Editor camera pan and zoom -----------------------------------
     if (!playing && image_hovered) {
         const ImGuiIO& io = ImGui::GetIO();
-        Camera2D* camera = renderer2d::Renderer2D::find_active_camera(context.scene());
+        Camera2D* camera = editor_camera_2d_;
+        if (ImGui::IsKeyPressed(ImGuiKey_F) && !io.WantTextInput) {
+            if (const Node* selected = context.hierarchy().selected_node(); selected != nullptr) {
+                Vec2 min;
+                Vec2 max;
+                if (Viewport::node_world_bounds(*selected, min, max)) {
+                    const Vec2 centre = (min + max) * 0.5f;
+                    camera->node()->transform().position = Vec3{centre.x, centre.y, 0.0f};
+                    const f32 span_x = std::max(max.x - min.x, 1.0f);
+                    const f32 span_y = std::max(max.y - min.y, 1.0f);
+                    camera->set_zoom(std::clamp(
+                        std::min(static_cast<f32>(target_width_) / span_x, static_cast<f32>(target_height_) / span_y) *
+                            0.8f,
+                        0.05f, 64.0f));
+                }
+            }
+        }
         if (camera != nullptr) {
             // Middle-drag pans; the world follows the cursor.
             if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
@@ -200,7 +220,7 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
     // past a small threshold, so a plain click still picks a node and a click
     // on empty space clears the selection - and a click never writes a
     // no-op position edit into the undo history.
-    Camera2D* active_camera = renderer2d::Renderer2D::find_active_camera(context.scene());
+    Camera2D* active_camera = editor_camera_2d_;
     if (!playing && active_camera != nullptr) {
         const ImGuiIO& io = ImGui::GetIO();
 
@@ -243,12 +263,13 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
                         const Vec2 moved_pos = Vec2{drag_origin_.x + (target.x - drag_start_world_.x),
                                                     drag_origin_.y + (target.y - drag_start_world_.y)};
 
-                        const Transform& transform = selected->transform();
                         serialization::Operation op;
                         op.kind = serialization::OperationKind::SetTransform;
                         op.node_id = selected->id();
                         op.path = {"position"};
-                        op.transform_value = Vec3{moved_pos.x, moved_pos.y, transform.position.z};
+                        const Vec3 world = transform_point(selected->world_matrix(), Vec3{});
+                        op.transform_value =
+                            Viewport::local_position(*selected, Vec3{moved_pos.x, moved_pos.y, world.z});
                         context.execute(std::make_unique<OperationCommand>(std::move(op)));
                     }
                 }
@@ -259,7 +280,7 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
     // --- Selection outline --------------------------------------------
     if (!playing && context.hierarchy().has_selection()) {
         const Node* selected = context.hierarchy().selected_node();
-        Camera2D* camera = renderer2d::Renderer2D::find_active_camera(context.scene());
+        Camera2D* camera = editor_camera_2d_;
         if (selected != nullptr && camera != nullptr) {
             Vec2 min;
             Vec2 max;
@@ -280,10 +301,10 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
                             const Vec2& image_origin) {
     viewport_3d_.set_size(target_width_, target_height_);
 
-    // While editing, the rig moves the camera, so it needs the mutable one; while
-    // playing, the camera is the scene's own and is only read.
-    Camera3D* editable_camera = playing ? nullptr : find_editable_camera(context.scene());
-    const Camera3D* camera = playing ? renderer3d::Renderer3D::find_active_camera(display_scene) : editable_camera;
+    const Camera3D* authored_camera = renderer3d::Renderer3D::find_active_camera(display_scene);
+    Camera3D* editable_camera = playing ? nullptr : editor_camera_3d_;
+    const Camera3D* camera = playing ? authored_camera : editable_camera;
+
     if (camera == nullptr) {
         // No 3D camera: clear and say so rather than render a black frame with no
         // explanation.
@@ -309,7 +330,20 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
         // First frame on this camera: seed the rig from it, so an authored camera
         // is the starting view rather than being overwritten by the default rig.
         if (!viewport_3d_.is_seeded()) {
-            viewport_3d_.sync_from_camera(*camera);
+            if (authored_camera != nullptr) {
+                viewport_3d_.sync_from_camera(*authored_camera);
+                editable_camera->fov_degrees = authored_camera->fov_degrees;
+                editable_camera->near_plane = authored_camera->near_plane;
+                editable_camera->far_plane = authored_camera->far_plane;
+                editable_camera->clear_r = authored_camera->clear_r;
+                editable_camera->clear_g = authored_camera->clear_g;
+                editable_camera->clear_b = authored_camera->clear_b;
+                editable_camera->clear_a = authored_camera->clear_a;
+                editable_camera->background_enabled = authored_camera->background_enabled;
+                editable_camera->background_top = authored_camera->background_top;
+                editable_camera->background_bottom = authored_camera->background_bottom;
+            }
+            viewport_3d_.apply_to(*editable_camera);
             viewport_3d_.mark_seeded();
         }
 
@@ -396,7 +430,7 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
                             op.kind = serialization::OperationKind::SetTransform;
                             op.node_id = selected->id();
                             op.path = {"position"};
-                            op.transform_value = moved_pos;
+                            op.transform_value = Viewport::local_position(*selected, moved_pos);
                             context.execute(std::make_unique<OperationCommand>(std::move(op)));
                         }
                     }
@@ -413,8 +447,10 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
 
     // --- Render into the target ---------------------------------------
     device_->bind_render_target(target_.get());
-    target_->clear(scene_clear_3d(display_scene));
-    auto rendered = renderer_3d_->render(*device_, display_scene, target_width_, target_height_);
+    target_->clear(playing ? scene_clear_3d(display_scene)
+                           : rhi::ClearColor{camera->clear_r, camera->clear_g, camera->clear_b, camera->clear_a});
+    auto rendered = renderer_3d_->render_frame(*device_, display_scene, target_width_, target_height_, {}, nullptr,
+                                               playing ? nullptr : editable_camera);
     device_->bind_render_target(nullptr);
     if (!rendered) {
         FE_LOG_ERROR("editor: 3D viewport render failed: %s", rendered.error().message().c_str());
@@ -451,6 +487,14 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
 }
 
 void ViewportPanel::draw(EditorContext& context) {
+    if (document_revision_ != context.document_revision()) {
+        document_revision_ = context.document_revision();
+        camera_2d_seeded_ = false;
+        viewport_3d_.clear_seeded();
+        armed_ = false;
+        editor_camera_2d_->node()->transform() = Transform{};
+        editor_camera_2d_->zoom = 1.0f;
+    }
     if (ImGui::Begin(name())) {
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         const u32 width = avail.x >= 1.0f ? static_cast<u32>(avail.x) : 1U;

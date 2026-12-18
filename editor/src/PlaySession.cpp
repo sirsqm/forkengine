@@ -3,18 +3,26 @@
 #include "fe/editor/PlaySession.h"
 
 #include "fe/audio/AudioBackend.h"
+#include "fe/audio/AudioSource.h"
 #include "fe/audio/AudioSystem.h"
 #include "fe/core/Log.h"
 #include "fe/nav/NavigationSystem2D.h"
 #include "fe/nav/NavigationSystem3D.h"
 #include "fe/physics2d/Physics2DSystem.h"
 #include "fe/physics3d/Physics3DSystem.h"
+#include "fe/reflect/Registry.h"
 #include "fe/renderer2d/Renderer2D.h"
 #include "fe/runtime/AudioListenerSystem.h"
 #include "fe/scene/Camera2D.h"
+#include "fe/scene/Sprite2D.h"
+#include "fe/scene/Tilemap.h"
+#include "fe/scene3d/MeshRenderer3D.h"
 #include "fe/systems/SpriteAnimationSystem.h"
 #include "fe/systems/TilemapAnimationSystem.h"
 #include "fe/vfx/ParticleSystem.h"
+
+#include <algorithm>
+#include <unordered_map>
 
 namespace fe::editor {
 
@@ -129,20 +137,107 @@ void PlaySession::register_component_factory(std::string type_name, ComponentFac
     factories_.push_back(FactoryEntry{std::move(type_name), std::move(factory)});
 }
 
-void PlaySession::copy_components_of(const Node& source_node, Node& destination_node) const {
-    for (const auto& component : source_node.components()) {
-        const std::string type = component->type_name();
-        bool handled = false;
-        for (const auto& entry : factories_) {
-            if (entry.type_name == type) {
-                entry.factory(source_node, destination_node);
-                handled = true;
-                break;
+namespace {
+
+// Reflected properties cover newly added components without requiring a second
+// field list in the editor. Resource references are handled by the component's
+// copy factory or the explicit mesh copy below.
+void copy_properties(const std::vector<reflect::Property>& properties, const Component& source,
+                     Component& destination) {
+    for (const auto& property : properties) {
+        if (property.is_group()) {
+            copy_properties(property.members, source, destination);
+        } else if (property.kind() != reflect::ValueKind::ResourceRef) {
+            if (const auto value = reflect::read_property(property, &source); value) {
+                static_cast<void>(reflect::write_property(property, &destination, *value));
             }
         }
-        if (!handled && last_copy_warning_.empty()) {
-            last_copy_warning_ = type;
+    }
+}
+
+// Resolve references to authored nodes against their new play-world identities.
+void remap_references(const std::vector<reflect::Property>& properties, Component& component,
+                      const std::unordered_map<Uuid, Uuid>& ids) {
+    for (const auto& property : properties) {
+        if (property.is_group()) {
+            remap_references(property.members, component, ids);
+        } else if (property.kind() == reflect::ValueKind::Uuid) {
+            const auto value = reflect::read_property(property, &component);
+            if (value) {
+                if (const auto* id = std::get_if<Uuid>(&*value); id != nullptr) {
+                    const auto found = ids.find(*id);
+                    if (found != ids.end()) {
+                        static_cast<void>(reflect::write_property(property, &component, found->second));
+                    }
+                }
+            }
         }
+    }
+}
+
+} // namespace
+
+void PlaySession::copy_components_of(const Node& source_node, Node& destination_node) const {
+    std::vector<std::string> copied_types;
+    for (const auto& component : source_node.components()) {
+        const std::string type = component->type_name();
+        const auto* description = reflect::Registry::instance().find(type);
+        const bool duplicate = std::find(copied_types.begin(), copied_types.end(), type) != copied_types.end();
+        Component* copy = nullptr;
+        if (!duplicate) {
+            for (const auto& entry : factories_) {
+                if (entry.type_name == type) {
+                    const usize before = destination_node.components().size();
+                    entry.factory(source_node, destination_node);
+                    if (destination_node.components().size() > before) {
+                        copy = destination_node.components().back().get();
+                    }
+                    break;
+                }
+            }
+        }
+        if (copy == nullptr && description != nullptr) {
+            auto instance = description->factory();
+            if (instance != nullptr) {
+                // Mesh resources and material values are shared/copied explicitly.
+                if (const auto* mesh = dynamic_cast<const MeshRenderer3D*>(component.get()); mesh != nullptr) {
+                    if (auto* mesh_copy = dynamic_cast<MeshRenderer3D*>(instance.get()); mesh_copy != nullptr) {
+                        mesh_copy->mesh = mesh->mesh;
+                        mesh_copy->texture = mesh->texture;
+                        mesh_copy->material = mesh->material;
+                    }
+                }
+                if (const auto* sprite = dynamic_cast<const Sprite2D*>(component.get()); sprite != nullptr) {
+                    if (auto* sprite_copy = dynamic_cast<Sprite2D*>(instance.get()); sprite_copy != nullptr) {
+                        sprite_copy->texture = sprite->texture;
+                    }
+                }
+                if (const auto* tilemap = dynamic_cast<const Tilemap*>(component.get()); tilemap != nullptr) {
+                    if (auto* tilemap_copy = dynamic_cast<Tilemap*>(instance.get()); tilemap_copy != nullptr) {
+                        tilemap_copy->texture = tilemap->texture;
+                        tilemap_copy->cells = tilemap->cells;
+                        tilemap_copy->solid_tiles = tilemap->solid_tiles;
+                    }
+                }
+                if (const auto* audio = dynamic_cast<const audio::AudioSource*>(component.get()); audio != nullptr) {
+                    if (auto* audio_copy = dynamic_cast<audio::AudioSource*>(instance.get()); audio_copy != nullptr) {
+                        audio_copy->clip = audio->clip;
+                        audio_copy->stream = audio->stream;
+                    }
+                }
+                copy = destination_node.add_component(std::move(instance));
+            }
+        }
+        if (copy == nullptr) {
+            if (last_copy_warning_.empty()) {
+                last_copy_warning_ = type;
+            }
+            continue;
+        }
+        if (description != nullptr) {
+            copy_properties(description->properties, *component, *copy);
+        }
+        copied_types.push_back(type);
     }
 }
 
@@ -161,9 +256,12 @@ void PlaySession::copy_scene(const Scene& authored_scene, Scene& out) const {
     };
 
     std::vector<Pending> stack;
+    std::unordered_map<Uuid, Uuid> ids;
     for (const auto& root : authored_scene.roots()) {
         Node* copy = out.create_node(root->name());
         copy->transform() = root->transform();
+        copy->set_active(root->is_active());
+        ids.emplace(root->id(), copy->id());
         copy_components_of(*root, *copy);
         stack.push_back(Pending{root.get(), copy});
     }
@@ -174,8 +272,29 @@ void PlaySession::copy_scene(const Scene& authored_scene, Scene& out) const {
         for (const auto& child : pending.source->children()) {
             Node* child_copy = pending.destination->create_child<Node>(child->name());
             child_copy->transform() = child->transform();
+            child_copy->set_active(child->is_active());
+            ids.emplace(child->id(), child_copy->id());
             copy_components_of(*child, *child_copy);
             stack.push_back(Pending{child.get(), child_copy});
+        }
+    }
+
+    // Traverse inactive nodes as well. Scene::for_each_node intentionally skips
+    // them, but their references must remain valid if activated during play.
+    std::vector<Node*> nodes;
+    for (const auto& root : out.roots()) {
+        nodes.push_back(root.get());
+    }
+    while (!nodes.empty()) {
+        Node* node = nodes.back();
+        nodes.pop_back();
+        for (const auto& component : node->components()) {
+            if (const auto* type = reflect::Registry::instance().find(component->type_name()); type != nullptr) {
+                remap_references(type->properties, *component, ids);
+            }
+        }
+        for (const auto& child : node->children()) {
+            nodes.push_back(child.get());
         }
     }
 }

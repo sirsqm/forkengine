@@ -10,10 +10,13 @@
 #include <doctest/doctest.h>
 
 #include "fe/editor/PlaySession.h"
+#include "fe/runtime/ComponentRegistration.h"
 #include "fe/scene/Camera2D.h"
+#include "fe/scene/Camera2DFollow.h"
 #include "fe/scene/Node.h"
 #include "fe/scene/Scene.h"
 #include "fe/scene/Sprite2D.h"
+#include "fe/scene3d/Camera3D.h"
 
 using namespace fe;
 using namespace fe::editor;
@@ -172,4 +175,45 @@ TEST_CASE("start and stop leave the authored scene untouched") {
     Error second = session.start(authored);
     CHECK(second);
     session.stop();
+}
+
+TEST_CASE("play copies preserve inactive subtrees and reflected 3D cameras") {
+    runtime::register_all_component_types();
+    Scene authored;
+    Node* root = authored.create_node("Root");
+    root->set_active(false);
+    Node* child = root->create_child<Node>("Camera");
+    child->set_active(false);
+    child->add_component<Camera3D>()->fov_degrees = 83.0f;
+    PlaySession session;
+    Scene copy;
+    session.copy_scene(authored, copy);
+    Node* copied_root = copy.roots().front().get();
+    CHECK_FALSE(copied_root->is_active());
+    REQUIRE(copied_root->child_count() == 1);
+    Node* copied_child = copied_root->children().front().get();
+    CHECK_FALSE(copied_child->is_active());
+    const auto* camera = copied_child->get_component<Camera3D>();
+    REQUIRE(camera != nullptr);
+    CHECK(camera->fov_degrees == doctest::Approx(83.0f));
+    CHECK(session.last_copy_warning().empty());
+}
+
+TEST_CASE("play copies remap references to copied nodes") {
+    runtime::register_all_component_types();
+    Scene authored;
+    Node* target = authored.create_node("Target");
+    auto* follow = authored.create_node("Follower")->add_component<Camera2DFollow>();
+    follow->target = target->id();
+    PlaySession session;
+    Scene copy;
+    session.copy_scene(authored, copy);
+    Node* copied_target = copy.find_node_by_name("Target");
+    Node* follower = copy.find_node_by_name("Follower");
+    REQUIRE(copied_target != nullptr);
+    REQUIRE(follower != nullptr);
+    const auto* copied_follow = follower->get_component<Camera2DFollow>();
+    REQUIRE(copied_follow != nullptr);
+    CHECK(copied_follow->target == copied_target->id());
+    CHECK_FALSE(copied_follow->target == target->id());
 }

@@ -101,6 +101,11 @@ public:
     [[nodiscard]] Result<usize> render(rhi::Device& device, const Scene& scene, u32 viewport_width, u32 viewport_height,
                                        JobSystem* jobs = nullptr);
 
+    // Render the scene using a caller-owned camera, useful for editor views.
+    [[nodiscard]] Result<usize> render_with_camera(rhi::Device& device, const Scene& scene, u32 viewport_width,
+                                                   u32 viewport_height, const Camera2D& camera,
+                                                   JobSystem* jobs = nullptr);
+
     // The arena-backed render. Identical output to the overload above, but the
     // extraction output and the cull scratch come from `arena` instead of the
     // heap, so a frame driven by the runtime's per-frame arena performs no heap

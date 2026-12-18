@@ -8,8 +8,12 @@
 #include "fe/editor/Viewport.h"
 #include "fe/editor/Viewport3D.h"
 #include "fe/rhi/Types.h"
+#include "fe/scene/Scene.h"
 
 namespace fe {
+
+class Camera2D;
+class Camera3D;
 
 namespace rhi {
 class Device;
@@ -51,7 +55,7 @@ namespace editor {
 // before the device goes away. The panel never outlives the device.
 class ViewportPanel final : public Panel {
 public:
-    ViewportPanel() = default;
+    ViewportPanel();
     ~ViewportPanel() override;
 
     ViewportPanel(const ViewportPanel&) = delete;
@@ -113,6 +117,12 @@ private:
     bool drew_3d_ = false;
     Viewport viewport_;
     Viewport3D viewport_3d_;
+    // These cameras belong exclusively to the editor and never enter the game scene.
+    Scene camera_scene_;
+    Camera2D* editor_camera_2d_ = nullptr;
+    Camera3D* editor_camera_3d_ = nullptr;
+    bool camera_2d_seeded_ = false;
+    u64 document_revision_ = 0;
 
     // The in-progress left-button gesture in the viewport. A press arms it; once
     // the cursor travels past a small threshold it becomes a move (`moved_`),

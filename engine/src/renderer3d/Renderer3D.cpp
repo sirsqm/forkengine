@@ -936,7 +936,8 @@ Result<usize> Renderer3D::render(rhi::Device& device, const Scene& scene, u32 vi
 }
 
 Result<usize> Renderer3D::render_frame(rhi::Device& device, const Scene& scene, u32 viewport_width, u32 viewport_height,
-                                       const PostProcessSettings& settings, JobSystem* jobs) {
+                                       const PostProcessSettings& settings, JobSystem* jobs,
+                                       const Camera3D* camera_override) {
     FE_CHECK(shader_ != nullptr);
     FE_CHECK(viewport_width > 0 && viewport_height > 0);
 
@@ -952,7 +953,7 @@ Result<usize> Renderer3D::render_frame(rhi::Device& device, const Scene& scene, 
     last_transparent_draw_calls_ = 0;
     last_particles_ = 0;
 
-    const Camera3D* camera = find_active_camera(scene);
+    const Camera3D* camera = camera_override != nullptr ? camera_override : find_active_camera(scene);
     if (camera == nullptr) {
         return usize{0};
     }

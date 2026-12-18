@@ -136,6 +136,7 @@ public:
 
     // The path the current scene was loaded from or last saved to; "" for a new
     // scene that has never been persisted.
+    [[nodiscard]] u64 document_revision() const noexcept { return document_revision_; }
     [[nodiscard]] const std::string& scene_path() const noexcept { return scene_path_; }
 
     // --- Unsaved-changes tracking -----------------------------------------
@@ -396,6 +397,7 @@ private:
     ScriptCatalog scripts_;
     CommandStack commands_;
     std::string scene_path_;
+    u64 document_revision_ = 0;
     bool dirty_ = false;
     ProjectSettings project_;
     std::string project_path_;

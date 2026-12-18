@@ -75,7 +75,7 @@ public:
     // Loads a gameplay module from a shared library, so its behaviours join the
     // registry the inspector offers. Returns an Error naming the file when the
     // image will not load or reports a mismatched ABI.
-    [[nodiscard]] Error load_module(std::string_view path) { return library_.load_module(path); }
+    [[nodiscard]] Error load_module(std::string_view path) { return library_.load_module(path, true); }
 
     // The loaded module ids, in id order.
     [[nodiscard]] std::vector<std::string> module_ids() const { return library_.module_ids(); }

@@ -241,6 +241,7 @@ void EditorContext::register_default_component_factories() {
 }
 
 Error EditorContext::new_scene(ResourceManager* resources) {
+    ++document_revision_;
     scene_.clear();
     // The previous document's scripts are bound to nodes that no longer exist.
     scripts_.clear();
@@ -313,6 +314,7 @@ Error EditorContext::load_scene(std::string_view path, ResourceManager* resource
         scene_.add_root(std::move(owned));
     }
 
+    ++document_revision_;
     scene_path_ = std::string(path);
     // Loading replaces the document, so the previous document's history no
     // longer applies to what is on screen.

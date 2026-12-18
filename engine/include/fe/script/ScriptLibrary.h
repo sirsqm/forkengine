@@ -64,7 +64,7 @@ public:
     // path with no shared-library suffix is retried with the platform suffix
     // appended. Loading an already-loaded module is a no-op. The resolved path is
     // the module's id, used by reload_module().
-    [[nodiscard]] Error load_module(std::string_view path);
+    [[nodiscard]] Error load_module(std::string_view path, bool shadow_copy = false);
 
     // Replaces the code of the module loaded from `module_id` with the image at
     // `new_image_path` (default: the same path, the ordinary rebuilt-in-place

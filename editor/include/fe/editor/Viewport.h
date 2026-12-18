@@ -38,6 +38,9 @@ public:
     [[nodiscard]] u32 width() const noexcept { return width_; }
     [[nodiscard]] u32 height() const noexcept { return height_; }
 
+    // Convert a world-space position into the node's parent coordinate system.
+    [[nodiscard]] static Vec3 local_position(const Node& node, const Vec3& world) noexcept;
+
     // --- Camera control ----------------------------------------------------
     // Pans the camera by a mouse drag in screen pixels. `mouse_delta` is the
     // movement since the previous frame (Y down, as the input layer reports).

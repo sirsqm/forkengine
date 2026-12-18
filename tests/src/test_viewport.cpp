@@ -230,3 +230,31 @@ TEST_CASE("drag_to_world_delta tolerates a zero or negative zoom") {
     CHECK(delta.x == doctest::Approx(4.0f));
     CHECK(delta.y == doctest::Approx(-4.0f));
 }
+
+TEST_CASE("viewport mapping follows fitted camera projection") {
+    View view;
+    view.camera->reference_width = 200.0f;
+    view.camera->reference_height = 100.0f;
+    view.camera->zoom = 2.0f;
+    view.camera_node->transform().position = Vec3{10.0f, 20.0f, 0.0f};
+    const Vec2 world = view.viewport.screen_to_world(*view.camera, Vec2{100.0f, 0.0f});
+    CHECK(world.x == doctest::Approx(60.0f));
+    CHECK(world.y == doctest::Approx(70.0f));
+    const Vec2 cursor{75.0f, 25.0f};
+    const Vec2 before = view.viewport.screen_to_world(*view.camera, cursor);
+    view.viewport.zoom_at_cursor(*view.camera, cursor, 1.0f);
+    const Vec2 after = view.viewport.screen_to_world(*view.camera, cursor);
+    CHECK(after.x == doctest::Approx(before.x));
+    CHECK(after.y == doctest::Approx(before.y));
+}
+
+TEST_CASE("viewport converts world positions into parent space") {
+    Scene scene;
+    Node* parent = scene.create_node("Parent");
+    parent->transform().position = Vec3{10.0f, 20.0f, 0.0f};
+    parent->transform().scale = Vec3{2.0f, 3.0f, 1.0f};
+    Node* child = parent->create_child<Node>("Child");
+    const Vec3 local = Viewport::local_position(*child, Vec3{14.0f, 29.0f, 0.0f});
+    CHECK(local.x == doctest::Approx(2.0f));
+    CHECK(local.y == doctest::Approx(3.0f));
+}
