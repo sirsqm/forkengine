@@ -62,7 +62,8 @@ void badge(std::string_view text, const Rgba& colour) {
     const ImU32 fg = ImGui::GetColorU32(to_vec4(g_palette.window_bg));
     draw->AddRectFilled(pos, ImVec2{pos.x + width, pos.y + height}, ImGui::GetColorU32(to_vec4(colour)), height * 0.5f);
     draw->AddText(ImVec2{pos.x + pad.x, pos.y + pad.y * 0.5f}, fg, text.data(), text.data() + text.size());
-    ImGui::SetCursorScreenPos(ImVec2{pos.x + width, pos.y});
+    // Submit an item so ImGui records the badge bounds even at the end of a window.
+    ImGui::Dummy(ImVec2{width, height});
 }
 
 void empty_hint(std::string_view text) {
