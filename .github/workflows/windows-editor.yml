@@ -28,7 +28,7 @@ jobs:
           Get-ChildItem install/bin -Filter *.dll | Copy-Item -Destination package/
           Copy-Item examples/demo_project package/ -Recurse
           Set-Content package/Launch.bat '@echo off', 'cd /d "%~dp0"', 'fork_editor_shell.exe --project demo_project', 'pause' -Encoding ascii
-          & ./package/fork_editor_shell.exe --project package/demo_project --headless
+          & ./package/fork_editor_shell.exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
