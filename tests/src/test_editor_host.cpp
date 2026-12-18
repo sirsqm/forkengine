@@ -30,6 +30,8 @@
 #include "fe/scene/Scene.h"
 #include "fe/scene/Sprite2D.h"
 #include "fe/serialization/SceneSerializer.h"
+#include "imgui.h"
+#include <cmath>
 
 #include <filesystem>
 #include <fstream>
@@ -416,5 +418,60 @@ TEST_CASE("a destructive request with unsaved changes asks before acting") {
     CHECK_FALSE(host.context().is_dirty());
     CHECK(host.context().scene().find_node_by_name("Dirty") == nullptr);
 
+    host.shutdown();
+}
+
+TEST_CASE("Live viewport gizmo accepts a snapped drag and undoes it") {
+    if (!graphics_available()) {
+        MESSAGE("skipping: no graphics context");
+        return;
+    }
+    fe::Vec2 cursor{-1000.0f, -1000.0f};
+    bool down = false;
+    bool ctrl = false;
+    fe::editor::EditorHost::Config config;
+    config.engine.window.width = 1280;
+    config.engine.window.height = 720;
+    config.engine.window.visible = false;
+    config.engine.window.vsync = false;
+    config.engine.log_level = fe::LogLevel::Error;
+    config.inject_ui_input = [&] {
+        auto& io = ImGui::GetIO();
+        io.ConfigInputTrickleEventQueue = false;
+        io.AddFocusEvent(true);
+        io.AddMousePosEvent(cursor.x, cursor.y);
+        io.AddMouseButtonEvent(0, down);
+        io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+    };
+    fe::editor::EditorHost host(std::move(config));
+    REQUIRE_FALSE(host.initialize());
+    auto& context = host.context();
+    fe::Node* node = nullptr;
+    for (const auto& root : context.scene().roots())
+        if (root->get_component<fe::Sprite2D>()) {
+            node = root.get();
+            break;
+        }
+    REQUIRE(node != nullptr);
+    context.hierarchy().select(node);
+    const auto initial = node->transform().position;
+    for (int i = 0; i < 5; ++i)
+        host.step();
+    const auto handle = host.move_gizmo_handle();
+    REQUIRE(handle.has_value());
+    cursor = *handle;
+    host.step();
+    down = true;
+    ctrl = true;
+    host.step();
+    cursor.x += 47.0f;
+    host.step();
+    down = false;
+    ctrl = false;
+    host.step();
+    CHECK(node->transform().position.x != initial.x);
+    CHECK(node->transform().position.x == doctest::Approx(std::round(node->transform().position.x)));
+    CHECK(context.undo());
+    CHECK((node->transform().position == initial));
     host.shutdown();
 }

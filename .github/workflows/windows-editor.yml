@@ -30,6 +30,13 @@ jobs:
           Set-Content package/Launch.bat '@echo off', 'cd /d "%~dp0"', 'fork_editor_shell.exe --project demo_project', 'pause' -Encoding ascii
           & ./package/fork_editor_shell.exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and verify editor installer
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed" }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          ./packaging/windows/package_editor.ps1 -Build build -Output package -MakeNsis $nsis -Config Release
       - uses: actions/upload-artifact@v4
         with:
           name: fork-engine-windows-editor

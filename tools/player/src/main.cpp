@@ -59,6 +59,8 @@
 #include "fe/systems/Camera2DFollowSystem.h"
 #include "fe/systems/SceneSchedule.h"
 #include "fe/systems/TilemapAnimationSystem.h"
+#include "fe/ui/UiFocusSystem.h"
+#include "fe/ui/UiInputSystem.h"
 #include "fe/vfx/ParticleEmitter3D.h"
 #include "fe/vfx/ParticleSystem.h"
 
@@ -292,6 +294,8 @@ protected:
         // that motion against the world. Reversed, a script would be overwriting
         // the collision response the step just produced, and a character would
         // walk through a wall.
+        schedule().add_system<fe::ui::UiInputSystem>();
+        schedule().add_system<fe::ui::UiFocusSystem>();
         schedule().add_system<fe::ScriptSystem>(host_);
 
         // Tilemap animation advances before physics and before the renderer

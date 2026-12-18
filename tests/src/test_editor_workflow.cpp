@@ -12,10 +12,13 @@
 #include "fe/physics2d/RigidBody2D.h"
 #include "fe/player/BuiltinBehaviours.h"
 #include "fe/reflect/PropertyBuilders.h"
+#include "fe/runtime/ComponentRegistration.h"
+#include "fe/scene/PrefabLink.h"
 #include "fe/script/SceneLoader.h"
 #include "fe/script/ScriptBinding.h"
 #include "fe/serialization/SceneSerializer.h"
 #include "fe/systems/SceneTransition.h"
+#include "fe/ui/UiElement.h"
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <limits>
@@ -324,4 +327,49 @@ TEST_CASE("play transitions to a registered scene without modifying the authored
     CHECK(context.play().play_scene().find_node_by_name("Next player") != nullptr);
     CHECK(context.scene().find_node_by_name("Portal") == portal);
     context.play().stop();
+}
+
+TEST_CASE("UI presets create editable canvas trees and undo as one step") {
+    runtime::register_all_component_types();
+    EditorContext context;
+    REQUIRE_FALSE(context.new_scene());
+    REQUIRE(context.create_ui_preset(EditorContext::UiPreset::Menu));
+    Node* menu = context.hierarchy().selected_node();
+    REQUIRE(menu != nullptr);
+    CHECK((menu->get_component<ui::UiCanvas>() != nullptr));
+    REQUIRE(menu->child_count() == 2);
+    const auto* button = menu->children()[0]->get_component<ui::UiElement>();
+    REQUIRE((button != nullptr));
+    CHECK(button->focusable);
+    CHECK(context.undo());
+    CHECK(context.scene().find_node_by_name("Menu") == nullptr);
+    CHECK(context.redo());
+    CHECK(context.scene().find_node_by_name("Menu") != nullptr);
+}
+
+TEST_CASE("Linked prefab refresh preserves local overrides and can be undone") {
+    runtime::register_all_component_types();
+    WorkflowDirectory dir;
+    EditorContext context;
+    REQUIRE_FALSE(context.new_scene());
+    Node* source = context.scene().create_node("Source");
+    source->transform().position.x = 1.0f;
+    context.hierarchy().select(source);
+    const auto path = dir.file("linked.feprefab");
+    REQUIRE_FALSE(context.save_selected_prefab(path));
+    REQUIRE_FALSE(context.instantiate_prefab(path));
+    Node* instance = context.scene().roots().back().get();
+    REQUIRE((instance->get_component<PrefabLink>() != nullptr));
+    instance->transform().scale.x = 3.0f;
+    source->transform().position.x = 9.0f;
+    source->transform().scale.x = 2.0f;
+    context.hierarchy().select(source);
+    REQUIRE_FALSE(context.save_selected_prefab(path));
+    context.hierarchy().select(instance);
+    REQUIRE_FALSE(context.refresh_linked_prefab());
+    CHECK(instance->transform().position.x == doctest::Approx(9.0f));
+    CHECK(instance->transform().scale.x == doctest::Approx(3.0f));
+    REQUIRE(context.undo());
+    CHECK(instance->transform().position.x == doctest::Approx(1.0f));
+    CHECK(instance->transform().scale.x == doctest::Approx(3.0f));
 }

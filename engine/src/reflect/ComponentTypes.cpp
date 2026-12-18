@@ -1,6 +1,7 @@
 // Copyright (c) 2026 sqm
 // SPDX-License-Identifier: MIT
 #include "fe/reflect/ComponentTypes.h"
+#include "fe/scene/PrefabLink.h"
 
 #include "fe/reflect/PropertyBuilders.h"
 #include "fe/reflect/Registry.h"
@@ -135,6 +136,19 @@ void register_sprite_animator(Registry& registry) {
 
 void register_builtin_types() {
     Registry& registry = Registry::instance();
+    {
+        PrefabLink defaults;
+        TypeDesc desc;
+        desc.name = PrefabLink::kTypeName;
+        desc.factory = [] { return std::unique_ptr<Component>(std::make_unique<PrefabLink>()); };
+        desc.properties.push_back(
+            make_scalar<PrefabLink, std::string>("source", &PrefabLink::source, ValueKind::String, &defaults));
+        desc.properties.push_back(
+            make_scalar<PrefabLink, std::string>("baseline", &PrefabLink::baseline, ValueKind::String, &defaults));
+        desc.properties.push_back(
+            make_scalar<PrefabLink, std::string>("identities", &PrefabLink::identities, ValueKind::String, &defaults));
+        registry.register_type(std::move(desc));
+    }
     register_sprite2d(registry);
     register_camera2d(registry);
     register_camera2d_follow(registry);

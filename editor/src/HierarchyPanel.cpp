@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 #include "fe/editor/HierarchyPanel.h"
 
+#include "fe/core/Log.h"
 #include "fe/editor/DuplicateCommand.h"
 #include "fe/editor/EditorContext.h"
 #include "fe/editor/EditorWidgets.h"
 #include "fe/editor/HierarchyViewModel.h"
 #include "fe/editor/OperationCommand.h"
 #include "fe/scene/Node.h"
+#include "fe/scene/PrefabLink.h"
 #include "fe/serialization/Operation.h"
 
 #include "imgui.h"
@@ -85,6 +87,13 @@ void HierarchyPanel::draw_row_context_menu(EditorContext& context, Node& node) {
                 }
             }
         }
+        if (node.get_component<PrefabLink>() && ImGui::MenuItem("Refresh linked prefab", nullptr, false, editable)) {
+            context.hierarchy().select(&node);
+            if (Error error = context.refresh_linked_prefab(); error)
+                FE_LOG_WARN("Prefab refresh: %s", error.message().c_str());
+        }
+        if (ImGui::MenuItem("Add UI Button", nullptr, false, editable))
+            context.create_ui_preset(EditorContext::UiPreset::Button, node.id());
         if (ImGui::MenuItem("Rename", "F2", false, editable)) {
             begin_rename(node);
         }
@@ -217,6 +226,13 @@ void HierarchyPanel::draw(EditorContext& context) {
 
         // Right-clicking empty space adds a scene root.
         if (ImGui::BeginPopupContextWindow("##empty_menu", ImGuiPopupFlags_NoOpenOverItems) && context.is_editable()) {
+            if (ImGui::BeginMenu("Create UI")) {
+                if (ImGui::MenuItem("HUD"))
+                    context.create_ui_preset(EditorContext::UiPreset::Hud);
+                if (ImGui::MenuItem("Menu"))
+                    context.create_ui_preset(EditorContext::UiPreset::Menu);
+                ImGui::EndMenu();
+            }
             if (ImGui::MenuItem("Add Root Node")) {
                 serialization::Operation op;
                 op.kind = serialization::OperationKind::CreateNode;

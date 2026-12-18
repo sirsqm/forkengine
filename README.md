@@ -347,3 +347,5 @@ do not open a public issue for one.
 Fork Engine is released under the [MIT License](LICENSE). Vendored third-party
 code under `third_party/` keeps its own license; see the notices in each
 subdirectory.
+
+See [Editor authoring](docs/EDITOR_AUTHORING.md) for UI, animation, prefab and action-script workflows.

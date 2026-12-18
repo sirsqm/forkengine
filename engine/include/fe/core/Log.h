@@ -58,7 +58,9 @@ void write(LogLevel level, std::string_view message);
 
 // printf-style logging. `format` is checked at compile time by the compiler's
 // format attribute, which catches argument mismatches without runtime cost.
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(__MINGW32__)
+#define FE_LOG_ATTR __attribute__((format(gnu_printf, 2, 3)))
+#elif defined(__GNUC__) || defined(__clang__)
 #define FE_LOG_ATTR __attribute__((format(printf, 2, 3)))
 #else
 #define FE_LOG_ATTR

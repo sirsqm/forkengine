@@ -28,6 +28,8 @@
 #include "fe/systems/Camera2DFollowSystem.h"
 #include "fe/systems/SpriteAnimationSystem.h"
 #include "fe/systems/TilemapAnimationSystem.h"
+#include "fe/ui/UiFocusSystem.h"
+#include "fe/ui/UiInputSystem.h"
 #include "fe/vfx/ParticleSystem.h"
 
 #include <algorithm>
@@ -355,6 +357,12 @@ Error PlaySession::start(const Scene& authored_scene, const ScriptCatalog* scrip
             }
         }
     }
+    if (schedule_.find("ui/input") == nullptr) {
+        schedule_.add_system<ui::UiInputSystem>();
+    }
+    if (schedule_.find("ui/focus") == nullptr) {
+        schedule_.add_system<ui::UiFocusSystem>();
+    }
     if (schedule_.find("ScriptSystem") == nullptr) {
         schedule_.add_system<ScriptSystem>(play_scripts_);
     }
@@ -414,11 +422,19 @@ Result<usize> PlaySession::tick(Engine& engine) {
     frame.delta_time = engine.delta_time();
     frame.elapsed_time = engine.elapsed_time();
     frame.resources = &engine.resources();
-    frame.input = &engine.input();
+    InputState viewport_input = engine.input();
     frame.viewport = Vec2{static_cast<f32>(engine.window().framebuffer_width()),
                           static_cast<f32>(engine.window().framebuffer_height())};
+    if (viewport_size_.x > 0 && viewport_size_.y > 0) {
+        frame.viewport = viewport_size_;
+        const Vec2 current = viewport_input.mouse_position() - viewport_origin_;
+        const Vec2 previous = current - viewport_input.mouse_delta();
+        viewport_input.on_mouse_move(previous.x, previous.y);
+        viewport_input.on_mouse_move(current.x, current.y);
+    }
+    frame.input = &viewport_input;
     frame.user_data = &engine.user_data();
-    actions_.update(engine.input(), frame.viewport);
+    actions_.update(viewport_input, frame.viewport);
     frame.actions = &actions_;
     if (Error error = advance(frame); error) {
         return error;

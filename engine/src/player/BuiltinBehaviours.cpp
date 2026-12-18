@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "fe/player/BuiltinBehaviours.h"
 
+#include "fe/anim/TransformTimeline.h"
+#include "fe/core/Log.h"
 #include "fe/core/Math.h"
 #include "fe/physics2d/Collider2D.h"
 #include "fe/physics2d/Physics2DQueries.h"
@@ -12,10 +14,13 @@
 #include "fe/platform/InputState.h"
 #include "fe/player/NavBehaviours.h"
 #include "fe/reflect/PropertyBuilders.h"
+#include "fe/resources/ResourceManager.h"
 #include "fe/scene/Node.h"
 #include "fe/scene/Scene.h"
 #include "fe/systems/FrameContext.h"
 #include "fe/systems/SceneTransition.h"
+#include "fe/ui/UiElement.h"
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -259,6 +264,29 @@ Error ScenePortal::update(const FrameContext& context) {
 }
 
 void register_builtin_behaviours(ScriptRegistry& registry) {
+    {
+        ActionScript defaults;
+        ScriptDesc desc;
+        desc.name = "ActionScript";
+        desc.factory = [] { return std::unique_ptr<Script>(new ActionScript()); };
+        desc.properties.push_back(reflect::make_scalar<ActionScript, std::string>(
+            "file", &ActionScript::file, reflect::ValueKind::String, &defaults));
+        registry.register_desc(std::move(desc));
+    }
+    {
+        TransformAnimation defaults;
+        ScriptDesc desc;
+        desc.name = "TransformAnimation";
+        desc.factory = [] { return std::unique_ptr<Script>(new TransformAnimation()); };
+        desc.properties.push_back(reflect::make_scalar<TransformAnimation, std::string>(
+            "keys", &TransformAnimation::keys, reflect::ValueKind::String, &defaults));
+        desc.properties.push_back(reflect::make_scalar<TransformAnimation, bool>("loop", &TransformAnimation::loop,
+                                                                                 reflect::ValueKind::Bool, &defaults));
+        desc.properties.push_back(reflect::make_scalar<TransformAnimation, f32>("speed", &TransformAnimation::speed,
+                                                                                reflect::ValueKind::Float, &defaults));
+        registry.register_desc(std::move(desc));
+    }
+
     {
         PlatformerController2D defaults;
         ScriptDesc desc;
@@ -710,6 +738,87 @@ Error CharacterController3D::update(const FrameContext& context) {
         owner->transform().position = position + Vec3{desired.x, vertical_velocity_, desired.z} * delta;
     }
 
+    return Error::none();
+}
+
+Error ActionScript::update(const FrameContext& context) {
+    if (!node() || !context.resources)
+        return Error::none();
+    check_in_ -= context.delta_time;
+    if (check_in_ <= 0.0f || last_file_ != file) {
+        check_in_ = 0.5f;
+        const auto text = context.resources->read_reference_text(file);
+        if (!text) {
+            if (last_file_ != file)
+                FE_LOG_WARN("ActionScript: cannot read %s: %s", file.c_str(), text.error().message().c_str());
+            last_file_ = file;
+        } else if (last_file_ != file || last_content_ != text.value()) {
+            last_file_ = file;
+            last_content_ = text.value();
+            const auto json = nlohmann::json::parse(last_content_, nullptr, false);
+            std::vector<Rule> next;
+            bool valid = json.is_object() && json.contains("rules") && json["rules"].is_array();
+            if (valid) {
+                for (const auto& entry : json["rules"]) {
+                    if (!entry.is_object() || !entry.contains("action") || !entry["action"].is_string() ||
+                        !entry.contains("velocity") || !entry["velocity"].is_array() || entry["velocity"].size() != 3 ||
+                        !entry["velocity"][0].is_number() || !entry["velocity"][1].is_number() ||
+                        !entry["velocity"][2].is_number()) {
+                        valid = false;
+                        break;
+                    }
+                    const auto& v = entry["velocity"];
+                    Vec3 velocity{v[0].get<f32>(), v[1].get<f32>(), v[2].get<f32>()};
+                    if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y) || !std::isfinite(velocity.z)) {
+                        valid = false;
+                        break;
+                    }
+                    next.push_back({entry["action"].get<std::string>(), velocity});
+                }
+            }
+            if (valid) {
+                rules_ = std::move(next);
+                FE_LOG_INFO("ActionScript: loaded %s", file.c_str());
+            } else {
+                FE_LOG_WARN("ActionScript: invalid rules in %s; retaining previous rules", file.c_str());
+            }
+        }
+    }
+    for (const auto& rule : rules_) {
+        bool active = false;
+        if (rule.action.starts_with("ui:")) {
+            Scene* scene = node()->scene();
+            const Node* button = scene ? scene->find_node_by_name(rule.action.substr(3)) : nullptr;
+            const auto* element = button ? button->get_component<ui::UiElement>() : nullptr;
+            active = element && (element->interaction.clicked || element->interaction.activated);
+        } else if (context.actions) {
+            active = context.actions->is_down(context.actions->find(rule.action));
+        }
+        if (active)
+            node()->transform().position = node()->transform().position + rule.velocity * context.delta_time;
+    }
+    return Error::none();
+}
+
+Error TransformAnimation::update(const FrameContext& context) {
+    if (node() == nullptr)
+        return Error::none();
+    if (cached_keys_ != keys) {
+        auto parsed = anim::TransformTimeline::parse(keys);
+        if (!parsed)
+            return parsed.error();
+        timeline_ = std::move(parsed.value());
+        cached_keys_ = keys;
+        time_ = 0.0f;
+    }
+    const auto& timeline = timeline_;
+    if (timeline.keys().empty())
+        return Error::none();
+    const f32 duration = timeline.duration();
+    if (loop && duration > 0.0f)
+        time_ = std::fmod(std::max(0.0f, time_), duration);
+    node()->transform() = timeline.sample(time_);
+    time_ += std::max(0.0f, context.delta_time * speed);
     return Error::none();
 }
 

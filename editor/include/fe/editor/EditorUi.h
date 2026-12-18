@@ -7,6 +7,7 @@
 #include "fe/editor/EditorTheme.h"
 #include "fe/editor/Panel.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -72,7 +73,7 @@ public:
     // --- Frame -------------------------------------------------------------
     // Begins an ImGui frame. Call once per frame after the OS events have been
     // polled, before any panel draws.
-    void begin_frame();
+    void begin_frame(const std::function<void()>& inject_input = {});
 
     // Draws the dock space host and every registered panel. Call after
     // begin_frame().

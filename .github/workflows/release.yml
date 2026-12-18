@@ -194,6 +194,15 @@ jobs:
             -DFE_SMOKE_GAME=${{ matrix.smoke_game }} \
             -P packaging/package_macos.cmake
 
+      - name: Package Windows editor installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed" }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          ./packaging/windows/package_editor.ps1 -Build build -Output dist -MakeNsis $nsis -Config Release
+
       - name: Upload the packaged artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -235,7 +244,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p release
-          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} release/ \;
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.exe' \) -exec cp {} release/ \;
           cd release
           ls -la
           sha256sum * > SHA256SUMS

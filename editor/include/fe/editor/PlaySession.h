@@ -134,6 +134,12 @@ public:
     [[nodiscard]] SceneSchedule& schedule() noexcept { return schedule_; }
     [[nodiscard]] const SceneSchedule& schedule() const noexcept { return schedule_; }
 
+    // The editor image rectangle in window coordinates. A zero size uses the
+    // window surface, as in headless and non-docked play.
+    void set_viewport_rect(Vec2 origin, Vec2 size) noexcept {
+        viewport_origin_ = origin;
+        viewport_size_ = size;
+    }
     [[nodiscard]] ActionMap& actions() noexcept { return actions_; }
     void reset_actions();
 
@@ -183,6 +189,8 @@ private:
     Scene play_scene_{};
     ScriptHost play_scripts_{};
     ActionMap actions_{};
+    Vec2 viewport_origin_{};
+    Vec2 viewport_size_{};
     // The audio device is declared before the schedule so it is destroyed
     // *after* it: the schedule owns the AudioSystem, which holds a raw pointer to
     // the device, so the device must outlive the system that plays into it.

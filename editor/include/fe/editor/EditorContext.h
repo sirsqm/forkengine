@@ -143,6 +143,11 @@ public:
     // The path the current scene was loaded from or last saved to; "" for a new
     // scene that has never been persisted.
     [[nodiscard]] u64 document_revision() const noexcept { return document_revision_; }
+    void set_animation_preview(Uuid node, Transform pose) { animation_preview_ = std::make_pair(node, pose); }
+    void clear_animation_preview() noexcept { animation_preview_.reset(); }
+    [[nodiscard]] const std::optional<std::pair<Uuid, Transform>>& animation_preview() const noexcept {
+        return animation_preview_;
+    }
     [[nodiscard]] const std::string& scene_path() const noexcept { return scene_path_; }
 
     // --- Unsaved-changes tracking -----------------------------------------
@@ -282,8 +287,11 @@ public:
         request_file(FileRequest::OpenListedScene);
     }
     [[nodiscard]] const std::string& requested_scene() const noexcept { return requested_scene_; }
+    enum class UiPreset { Hud, Menu, Button };
+    bool create_ui_preset(UiPreset preset, Uuid parent = {});
     [[nodiscard]] Error save_selected_prefab(std::string_view path);
     [[nodiscard]] Error instantiate_prefab(std::string_view path);
+    [[nodiscard]] Error refresh_linked_prefab();
 
     void request_file(FileRequest request) noexcept { file_request_ = request; }
 
@@ -429,6 +437,7 @@ private:
     CommandStack commands_;
     std::string scene_path_;
     u64 document_revision_ = 0;
+    std::optional<std::pair<Uuid, Transform>> animation_preview_;
     bool dirty_ = false;
     ProjectSettings project_;
     std::string project_path_;

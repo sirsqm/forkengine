@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <chrono>
+#include <functional>
+#include <optional>
 
 #include "fe/core/Types.h"
 #include "fe/editor/EditorContext.h"
@@ -35,6 +37,8 @@ class EditorHost {
 public:
     struct Config {
         Engine::Config engine{};
+        // Optional synthetic UI input, submitted after the platform backend.
+        std::function<void()> inject_ui_input;
         // A project file to open at startup. Its settings (name, asset root,
         // startup scene) are adopted: the asset root is indexed before any scene
         // loads, and its startup scene opens unless `scene_to_open` overrides it.
@@ -106,6 +110,7 @@ public:
     // the end-to-end test, which asserts the editor really renders the scene into
     // a panel-sized target rather than only the window.
     [[nodiscard]] rhi::RenderTarget* viewport_target() const noexcept;
+    [[nodiscard]] std::optional<Vec2> move_gizmo_handle() const noexcept;
 
     // The file dialog panel, exposed for tests so a dialog can be opened and
     // confirmed headlessly through `FileDialogPanel::confirm`. Null before

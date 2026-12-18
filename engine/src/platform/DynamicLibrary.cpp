@@ -27,7 +27,7 @@ constexpr const char* kSharedSuffix = ".so";
 
 // True when `path` names a file in the working directory rather than a path that
 // carries a directory of its own.
-[[nodiscard]] bool is_bare_name(std::string_view path) {
+[[nodiscard, maybe_unused]] bool is_bare_name(std::string_view path) {
     if (path.find('/') != std::string_view::npos) {
         return false;
     }

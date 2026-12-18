@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "fe/anim/TransformTimeline.h"
 #include "fe/core/Uuid.h"
 #include "fe/platform/InputActions.h"
 #include "fe/script/Script.h"
@@ -199,6 +200,40 @@ public:
     f32 axis_y = 1.0f;
     f32 axis_z = 0.0f;
     f32 degrees_per_second = 90.0f;
+};
+
+// A small data-driven movement script. Its project file is checked periodically
+// so edits take effect during play; invalid edits leave the last valid rules active.
+class ActionScript final : public Script {
+public:
+    [[nodiscard]] std::string_view name() const noexcept override { return "ActionScript"; }
+    [[nodiscard]] Error update(const FrameContext& context) override;
+    std::string file = "assets/scripts/movement.fscript";
+
+private:
+    struct Rule {
+        std::string action;
+        Vec3 velocity;
+    };
+    std::vector<Rule> rules_;
+    std::string last_file_;
+    std::string last_content_;
+    f32 check_in_ = 0.0f;
+};
+
+// Plays local transform keys authored in the editor timeline.
+class TransformAnimation final : public Script {
+public:
+    [[nodiscard]] std::string_view name() const noexcept override { return "TransformAnimation"; }
+    [[nodiscard]] Error update(const FrameContext& context) override;
+    std::string keys = "[]";
+    bool loop = true;
+    f32 speed = 1.0f;
+
+private:
+    std::string cached_keys_;
+    anim::TransformTimeline timeline_;
+    f32 time_ = 0.0f;
 };
 
 // Translates its node with the movement actions, in the node's own frame.

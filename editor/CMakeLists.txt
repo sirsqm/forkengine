@@ -56,6 +56,7 @@ add_library(fork_editor STATIC
     src/EditorHost.cpp
     src/HierarchyPanel.cpp
     src/AssetBrowserPanel.cpp
+    src/AnimationPanel.cpp
     src/PlayPanel.cpp
     src/InspectorPanel.cpp
     src/ProfilerPanel.cpp

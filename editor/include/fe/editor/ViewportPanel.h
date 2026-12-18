@@ -10,6 +10,7 @@
 #include "fe/rhi/Types.h"
 #include "fe/scene/Scene.h"
 #include "fe/scene/Transform.h"
+#include <optional>
 #include <vector>
 
 namespace fe {
@@ -92,6 +93,8 @@ public:
     // mode selection without a screenshot.
     [[nodiscard]] bool is_3d() const noexcept { return drew_3d_; }
 
+    [[nodiscard]] std::optional<Vec2> move_gizmo_handle() const noexcept { return move_handle_; }
+
 private:
     // Ensures the target matches the requested size and depth, recreating it on
     // a change. Returns false when there is no device or the size is degenerate.
@@ -116,6 +119,7 @@ private:
         Vec3 world;
     };
     void draw_gizmo(EditorContext& context, const Vec2& origin, bool three_d, const Camera3D* camera);
+    std::optional<Vec2> move_handle_;
     Tool tool_ = Tool::Move;
     bool snapping_ = false;
     float move_step_ = 1.0f;

@@ -156,6 +156,7 @@ set(FE_ENGINE_SOURCES
     src/anim/AnimationBlendSpace2D.cpp
     src/anim/AnimationBlendSpaceSystem.cpp
     src/anim/AnimationTypes.cpp
+    src/anim/TransformTimeline.cpp
     src/anim/AnimationClip.cpp
     src/anim/Animator.cpp
     src/anim/SkeletalAnimationTypes.cpp

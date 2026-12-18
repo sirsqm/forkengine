@@ -92,6 +92,12 @@ Result<std::vector<u8>> ResourceManager::read_binary(std::string_view path) cons
     return fs::read_binary_file(path);
 }
 
+Result<std::string> ResourceManager::read_reference_text(std::string_view path) const {
+    if (source_)
+        return source_->read_text(path);
+    return fs::read_text_file(resolve_against_base(reference_base_, path));
+}
+
 Result<std::string> ResourceManager::read_text(std::string_view path) const {
     if (source_) {
         return source_->read_text(path);

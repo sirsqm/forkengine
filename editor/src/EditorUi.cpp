@@ -138,7 +138,7 @@ void EditorUi::add_panel(std::unique_ptr<Panel> panel) {
     }
 }
 
-void EditorUi::begin_frame() {
+void EditorUi::begin_frame(const std::function<void()>& inject_input) {
     FE_CHECK(initialized_);
     // A density change from the previous frame asked for a font re-bake. This is
     // the one place it is safe: the previous frame has been rendered and nothing
@@ -149,6 +149,8 @@ void EditorUi::begin_frame() {
     }
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
+    if (inject_input)
+        inject_input();
     ImGui::NewFrame();
 }
 

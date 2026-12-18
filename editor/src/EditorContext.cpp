@@ -18,14 +18,17 @@
 #include "fe/physics2d/RigidBody2D.h"
 #include "fe/physics3d/Collider3D.h"
 #include "fe/physics3d/RigidBody3D.h"
+#include "fe/reflect/Registry.h"
 #include "fe/resources/ResourceManager.h"
 #include "fe/scene/Camera2D.h"
 #include "fe/scene/Node.h"
+#include "fe/scene/PrefabLink.h"
 #include "fe/scene/Sprite2D.h"
 #include "fe/scene/SpriteAnimator.h"
 #include "fe/scene/Tilemap.h"
 #include "fe/script/ScriptBinding.h"
 #include "fe/serialization/SceneSerializer.h"
+#include <nlohmann/json.hpp>
 
 #include <memory>
 #include <string>
@@ -604,6 +607,86 @@ bool EditorContext::edit_script_resource(const Uuid& node_id, const std::string&
     return execute(std::make_unique<OperationCommand>(std::move(op), resources(), &scripts_));
 }
 
+bool EditorContext::create_ui_preset(UiPreset preset, Uuid parent) {
+    if (!is_editable() || (!parent.is_nil() && !scene_.find_node(parent)))
+        return false;
+    auto group = std::make_unique<CommandGroup>("Create UI");
+    const auto append = [&](serialization::Operation op) {
+        group->add(std::make_unique<OperationCommand>(std::move(op), resources(), &scripts_));
+    };
+    const auto node = [&](Uuid id, Uuid owner, const char* name, usize index) {
+        serialization::Operation op;
+        op.kind = serialization::OperationKind::CreateNode;
+        op.node_id = id;
+        op.parent_id = owner;
+        op.name = name;
+        op.index = index;
+        append(std::move(op));
+    };
+    const auto component = [&](Uuid owner, const char* type) {
+        const Uuid id = Uuid::generate();
+        serialization::Operation op;
+        op.kind = serialization::OperationKind::AddComponent;
+        op.node_id = owner;
+        op.component_id = id;
+        op.name = type;
+        append(std::move(op));
+        return id;
+    };
+    const auto property = [&](Uuid owner, Uuid component_id, std::vector<std::string> path, reflect::Value value) {
+        serialization::Operation op;
+        op.kind = serialization::OperationKind::SetProperty;
+        op.node_id = owner;
+        op.component_id = component_id;
+        op.path = std::move(path);
+        op.value = std::move(value);
+        append(std::move(op));
+    };
+    const Uuid root = Uuid::generate();
+    const Node* owner = scene_.find_node(parent);
+    const usize index = owner ? owner->child_count() : scene_.root_count();
+    if (preset == UiPreset::Button) {
+        node(root, parent, "Button", index);
+    } else {
+        node(root, parent, preset == UiPreset::Hud ? "HUD" : "Menu", index);
+        component(root, "UiCanvas");
+    }
+    const auto element = [&](Uuid id, const char* text, bool button, i64 anchor) {
+        const Uuid id_component = component(id, "UiElement");
+        property(id, id_component, {"width_mode"}, i64{0});
+        property(id, id_component, {"width_value"}, f64{button ? 240.0 : 200.0});
+        property(id, id_component, {"height_mode"}, i64{0});
+        property(id, id_component, {"height_value"}, f64{48.0});
+        property(id, id_component, {"anchor"}, anchor);
+        property(id, id_component, {"text"}, std::string(text));
+        property(id, id_component, {"focusable"}, button);
+        property(id, id_component, {"fill", "r"}, f64{0.12});
+        property(id, id_component, {"fill", "g"}, f64{0.19});
+        property(id, id_component, {"fill", "b"}, f64{0.27});
+        property(id, id_component, {"fill", "a"}, f64{0.95});
+        return id_component;
+    };
+    if (preset == UiPreset::Button) {
+        element(root, "Button", true, 0);
+    } else if (preset == UiPreset::Hud) {
+        const Uuid label = Uuid::generate();
+        node(label, root, "Status", 0);
+        element(label, "Score", false, 0);
+    } else {
+        for (usize i = 0; i < 2; ++i) {
+            const Uuid item = Uuid::generate();
+            const char* title = i == 0 ? "Start" : "Settings";
+            node(item, root, title, i);
+            const Uuid item_component = element(item, title, true, 4);
+            property(item, item_component, {"offset", "y"}, f64{i == 0 ? -30.0 : 30.0});
+        }
+    }
+    if (!execute(std::move(group)))
+        return false;
+    hierarchy_.select(scene_.find_node(root));
+    return true;
+}
+
 Error EditorContext::save_selected_prefab(std::string_view path) {
     const Node* node = hierarchy_.selected_node();
     if (!node)
@@ -618,8 +701,9 @@ Error EditorContext::save_selected_prefab(std::string_view path) {
 namespace {
 class InstantiatePrefabCommand final : public Command {
 public:
-    InstantiatePrefabCommand(std::string document, ScriptCatalog& scripts, ResourceManager* resources)
-        : document_(std::move(document)), scripts_(scripts), resources_(resources) {}
+    InstantiatePrefabCommand(std::string document, std::string source, ScriptCatalog& scripts,
+                             ResourceManager* resources)
+        : document_(std::move(document)), source_(std::move(source)), scripts_(scripts), resources_(resources) {}
     void execute(Scene& scene) override {
         if (detached_) {
             Node* root = scene.add_root(std::move(detached_));
@@ -642,6 +726,23 @@ public:
             return;
         }
         id_ = instance.value()->id();
+        Scene definition;
+        if (Error error = serialization::scene::subtree_from_json(document_, definition, resources_);
+            !error && definition.root_count() == 1) {
+            nlohmann::json ids = nlohmann::json::object();
+            const auto pair = [&](const auto& self, const Node& from, const Node& to) -> void {
+                ids[from.id().to_string()] = to.id().to_string();
+                for (usize i = 0; i < std::min(from.components().size(), to.components().size()); ++i)
+                    ids[from.components()[i]->id().to_string()] = to.components()[i]->id().to_string();
+                for (usize i = 0; i < std::min(from.children().size(), to.children().size()); ++i)
+                    self(self, *from.children()[i], *to.children()[i]);
+            };
+            pair(pair, *definition.roots().front(), *instance.value());
+            auto* link = instance.value()->add_component<PrefabLink>();
+            link->source = source_;
+            link->baseline = document_;
+            link->identities = ids.dump();
+        }
         const std::unordered_map<Uuid, Uuid> identities;
         for (const auto& entry : temporary.bindings()) {
             Node* node = scene.find_node(entry.node_id);
@@ -680,6 +781,7 @@ public:
 
 private:
     std::string document_;
+    std::string source_;
     ScriptCatalog& scripts_;
     ResourceManager* resources_;
     Uuid id_;
@@ -694,9 +796,158 @@ Error EditorContext::instantiate_prefab(std::string_view path) {
         return text.error();
     if (!is_editable())
         return Error("Stop play mode before instantiating a prefab");
-    return execute(std::make_unique<InstantiatePrefabCommand>(std::move(text.value()), scripts_, resources_))
+    return execute(std::make_unique<InstantiatePrefabCommand>(std::move(text.value()), std::string(path), scripts_,
+                                                              resources_))
                ? Error::none()
                : Error("Could not instantiate prefab");
+}
+
+Error EditorContext::refresh_linked_prefab() {
+    Node* root = hierarchy_.selected_node();
+    auto* link = root ? root->get_component<PrefabLink>() : nullptr;
+    if (!is_editable() || !link)
+        return Error("Select a linked prefab root outside play mode");
+    auto text = fs::read_text_file(link->source);
+    if (!text)
+        return text.error();
+    if (text.value() == link->baseline)
+        return Error::none();
+    auto before_json = nlohmann::json::parse(link->baseline, nullptr, false);
+    auto after_json = nlohmann::json::parse(text.value(), nullptr, false);
+    auto ids = nlohmann::json::parse(link->identities, nullptr, false);
+    if (before_json.is_discarded() || after_json.is_discarded() || !ids.is_object())
+        return Error("Invalid prefab link metadata");
+    // Script changes and hierarchy changes need explicit reconciliation.
+    const auto scripts_match = [&](const auto& self, const nlohmann::json& a, const nlohmann::json& b) -> bool {
+        if (!a.is_object() || !b.is_object() || a.value("id", "") != b.value("id", "") ||
+            a.value("scripts", nlohmann::json::array()) != b.value("scripts", nlohmann::json::array()))
+            return false;
+        const auto ac = a.value("children", nlohmann::json::array());
+        const auto bc = b.value("children", nlohmann::json::array());
+        if (!ac.is_array() || !bc.is_array() || ac.size() != bc.size())
+            return false;
+        for (usize i = 0; i < ac.size(); ++i)
+            if (!self(self, ac[i], bc[i]))
+                return false;
+        return true;
+    };
+    if (!before_json.is_object() || !after_json.is_object() || !before_json.contains("roots") ||
+        !after_json.contains("roots") || !before_json["roots"].is_array() || !after_json["roots"].is_array() ||
+        before_json["roots"].size() != 1 || after_json["roots"].size() != 1 ||
+        !scripts_match(scripts_match, before_json["roots"][0], after_json["roots"][0]))
+        return Error("Prefab hierarchy or scripts changed; instantiate a new copy to reconcile them");
+    Scene before, after;
+    if (Error error = serialization::scene::subtree_from_json(link->baseline, before, resources_); error)
+        return error;
+    if (Error error = serialization::scene::subtree_from_json(text.value(), after, resources_); error)
+        return error;
+    if (before.root_count() != 1 || after.root_count() != 1)
+        return Error("Prefab must contain one root");
+    auto group = std::make_unique<CommandGroup>("Refresh linked prefab");
+    const auto mapped = [&](Uuid id) {
+        Uuid result{};
+        const auto it = ids.find(id.to_string());
+        if (it != ids.end() && it->is_string())
+            static_cast<void>(Uuid::try_parse(it->get<std::string>(), result));
+        return result;
+    };
+    const auto same_vec = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    bool compatible = true;
+    const auto visit = [&](const auto& self, const Node& old_node) -> void {
+        const Node* new_node = after.find_node(old_node.id());
+        if (!new_node || old_node.components().size() != new_node->components().size()) {
+            compatible = false;
+            return;
+        }
+        Node* local = scene_.find_node(mapped(old_node.id()));
+        if (!local)
+            return; // A locally removed node remains removed.
+        if (old_node.name() != new_node->name() && local->name() == old_node.name()) {
+            serialization::Operation op;
+            op.kind = serialization::OperationKind::RenameNode;
+            op.node_id = local->id();
+            op.name = new_node->name();
+            group->add(std::make_unique<OperationCommand>(std::move(op)));
+        }
+        const auto transform = [&](const char* field, Vec3 old_value, Vec3 new_value, Vec3 local_value) {
+            if (same_vec(old_value, new_value) || !same_vec(old_value, local_value))
+                return;
+            serialization::Operation op;
+            op.kind = serialization::OperationKind::SetTransform;
+            op.node_id = local->id();
+            op.path = {field};
+            op.transform_value = new_value;
+            group->add(std::make_unique<OperationCommand>(std::move(op)));
+        };
+        transform("position", old_node.transform().position, new_node->transform().position,
+                  local->transform().position);
+        transform("rotation", old_node.transform().rotation, new_node->transform().rotation,
+                  local->transform().rotation);
+        transform("scale", old_node.transform().scale, new_node->transform().scale, local->transform().scale);
+        for (const auto& old_component : old_node.components()) {
+            const Component* updated = nullptr;
+            Component* target = nullptr;
+            for (const auto& item : new_node->components())
+                if (item->id() == old_component->id())
+                    updated = item.get();
+            for (const auto& item : local->components())
+                if (item->id() == mapped(old_component->id()))
+                    target = item.get();
+            if (!updated || std::string_view(updated->type_name()) != old_component->type_name()) {
+                compatible = false;
+                return;
+            }
+            if (!target)
+                continue;
+            const auto* type = reflect::Registry::instance().find(old_component->type_name());
+            if (!type)
+                continue;
+            const auto properties = [&](const auto& recurse, const std::vector<reflect::Property>& props,
+                                        std::vector<std::string> path) -> void {
+                for (const auto& prop : props) {
+                    auto leaf = path;
+                    leaf.push_back(prop.name);
+                    if (prop.is_group()) {
+                        recurse(recurse, prop.members, std::move(leaf));
+                    } else if (prop.kind() == reflect::ValueKind::ResourceRef) {
+                        if (prop.resource_ref && prop.resource_ref(old_component.get()) != prop.resource_ref(updated))
+                            compatible = false;
+                    } else if (prop.kind() == reflect::ValueKind::Uuid) {
+                        if (reflect::read_property(prop, old_component.get()) != reflect::read_property(prop, updated))
+                            compatible = false;
+                    } else {
+                        auto old_value = reflect::read_property(prop, old_component.get());
+                        auto new_value = reflect::read_property(prop, updated);
+                        auto local_value = reflect::read_property(prop, target);
+                        if (old_value && new_value && local_value && *old_value != *new_value &&
+                            *old_value == *local_value) {
+                            serialization::Operation op;
+                            op.kind = serialization::OperationKind::SetProperty;
+                            op.node_id = local->id();
+                            op.component_id = target->id();
+                            op.path = std::move(leaf);
+                            op.value = *new_value;
+                            group->add(std::make_unique<OperationCommand>(std::move(op)));
+                        }
+                    }
+                }
+            };
+            properties(properties, type->properties, {});
+        }
+        for (const auto& child : old_node.children())
+            self(self, *child);
+    };
+    visit(visit, *before.roots().front());
+    if (!compatible)
+        return Error("Prefab component structure or references changed; instantiate a new copy to reconcile it");
+    serialization::Operation baseline;
+    baseline.kind = serialization::OperationKind::SetProperty;
+    baseline.node_id = root->id();
+    baseline.component_id = link->id();
+    baseline.path = {"baseline"};
+    baseline.value = text.value();
+    group->add(std::make_unique<OperationCommand>(std::move(baseline)));
+    return execute(std::move(group)) ? Error::none() : Error("Could not refresh prefab");
 }
 
 bool EditorContext::duplicate_selection() {

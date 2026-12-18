@@ -176,6 +176,10 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
     auto rendered = playing ? renderer_->render(*device_, display_scene, target_width_, target_height_)
                             : renderer_->render_with_camera(*device_, display_scene, target_width_, target_height_,
                                                             *editor_camera_2d_);
+    // Screen-space UI uses the same layout and renderer as a shipped game.
+    auto ui_rendered = renderer_->render_ui(*device_, display_scene, target_width_, target_height_);
+    if (!ui_rendered)
+        FE_LOG_ERROR("editor: UI preview failed: %s", ui_rendered.error().message().c_str());
     device_->bind_render_target(nullptr);
     if (!rendered) {
         FE_LOG_ERROR("editor: viewport render failed: %s", rendered.error().message().c_str());
@@ -222,7 +226,7 @@ void ViewportPanel::draw_2d(EditorContext& context, const Scene& display_scene, 
         }
     }
 
-    if (!playing)
+    if (!playing && !context.animation_preview())
         draw_gizmo(context, image_origin, false, nullptr);
 
     // --- Selection outline --------------------------------------------
@@ -333,7 +337,8 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
         }
 
         // --- Selection and drag to move (left button) ---------------------
-        draw_gizmo(context, image_origin, true, camera);
+        if (!context.animation_preview())
+            draw_gizmo(context, image_origin, true, camera);
     }
 
     // The rig writes the camera's transform; this must happen before the render
@@ -348,6 +353,10 @@ void ViewportPanel::draw_3d(EditorContext& context, const Scene& display_scene, 
                            : rhi::ClearColor{camera->clear_r, camera->clear_g, camera->clear_b, camera->clear_a});
     auto rendered = renderer_3d_->render_frame(*device_, display_scene, target_width_, target_height_, {}, nullptr,
                                                playing ? nullptr : editable_camera);
+    // Screen-space UI uses the same layout and renderer as a shipped game.
+    auto ui_rendered = renderer_->render_ui(*device_, display_scene, target_width_, target_height_);
+    if (!ui_rendered)
+        FE_LOG_ERROR("editor: UI preview failed: %s", ui_rendered.error().message().c_str());
     device_->bind_render_target(nullptr);
     if (!rendered) {
         FE_LOG_ERROR("editor: 3D viewport render failed: %s", rendered.error().message().c_str());
@@ -406,6 +415,7 @@ float& axis_value(Vec3& vector, int axis) {
 } // namespace
 
 void ViewportPanel::draw_gizmo(EditorContext& context, const Vec2& origin, bool three_d, const Camera3D* camera) {
+    move_handle_.reset();
     const ImGuiIO& io = ImGui::GetIO();
     const bool hovered = ImGui::IsItemHovered();
     const auto project = [&](const Vec3& world, ImVec2& screen) {
@@ -494,6 +504,8 @@ void ViewportPanel::draw_gizmo(EditorContext& context, const Vec2& origin, bool 
                 continue;
             const Vec2 dir{(projected.x - screen_centre.x) / length, (projected.y - screen_centre.y) / length};
             const ImVec2 end{screen_centre.x + dir.x * 64.0f, screen_centre.y + dir.y * 64.0f};
+            if (tool_ == Tool::Move && axis == 0)
+                move_handle_ = Vec2{screen_centre.x + dir.x * 46.0f, screen_centre.y + dir.y * 46.0f};
             draw->AddLine(screen_centre, end, color, 3.0f);
             if (tool_ == Tool::Scale)
                 draw->AddRectFilled(ImVec2(end.x - 5, end.y - 5), ImVec2(end.x + 5, end.y + 5), color);
@@ -592,6 +604,7 @@ void ViewportPanel::draw_gizmo(EditorContext& context, const Vec2& origin, bool 
 }
 
 void ViewportPanel::draw(EditorContext& context) {
+    move_handle_.reset();
     if (document_revision_ != context.document_revision()) {
         document_revision_ = context.document_revision();
         camera_2d_seeded_ = false;
@@ -665,12 +678,28 @@ void ViewportPanel::draw(EditorContext& context) {
         const ImVec2 cursor_pos = ImGui::GetCursorScreenPos();
         const Vec2 image_origin{cursor_pos.x, cursor_pos.y};
         const Vec2 image_size{avail.x, avail.y};
+        context.play().set_viewport_rect(image_origin, Vec2{static_cast<f32>(width), static_cast<f32>(height)});
 
+        // Apply the preview only during extraction. The authored document stays
+        // unchanged for saving, undo, and every other editor panel.
+        Node* preview_node = nullptr;
+        Transform original;
+        if (!playing && context.animation_preview()) {
+            const auto& [id, pose] = *context.animation_preview();
+            preview_node = context.scene().find_node(id);
+            if (preview_node) {
+                original = preview_node->transform();
+                preview_node->transform() = pose;
+            }
+        }
         if (use_3d) {
             draw_3d(context, display_scene, playing, image_size, image_origin);
         } else {
             draw_2d(context, display_scene, playing, image_size, image_origin);
         }
+
+        if (preview_node)
+            preview_node->transform() = original;
 
         // A compact status line: the viewport's own size, the mode, and whether
         // the view is live or being edited.

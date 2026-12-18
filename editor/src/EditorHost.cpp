@@ -4,6 +4,7 @@
 
 #include "fe/core/FileSystem.h"
 #include "fe/core/Log.h"
+#include "fe/editor/AnimationPanel.h"
 #include "fe/editor/AssetBrowserPanel.h"
 #include "fe/editor/BuildRun.h"
 #include "fe/editor/ConfirmPanel.h"
@@ -29,6 +30,10 @@ namespace fe::editor {
 EditorHost::EditorHost(Config config) : config_(std::move(config)) {}
 
 EditorHost::~EditorHost() = default;
+
+std::optional<Vec2> EditorHost::move_gizmo_handle() const noexcept {
+    return viewport_panel_ ? viewport_panel_->move_gizmo_handle() : std::nullopt;
+}
 
 rhi::RenderTarget* EditorHost::viewport_target() const noexcept {
     return viewport_panel_ != nullptr ? viewport_panel_->target() : nullptr;
@@ -116,6 +121,7 @@ Error EditorHost::initialize() {
     ui_.add_panel(std::make_unique<InspectorPanel>());
     ui_.add_panel(std::make_unique<AssetBrowserPanel>());
     ui_.add_panel(std::make_unique<PlayPanel>());
+    ui_.add_panel(std::make_unique<AnimationPanel>());
     ui_.add_panel(std::make_unique<ProfilerPanel>());
     // The console reads the engine log (through the context's buffer) and the
     // script host's contained failures, so a misbehaving script is visible
@@ -218,7 +224,7 @@ void EditorHost::step() {
     // the scene drawn is the play copy, and the engine's clock is advanced by
     // PlaySession::tick; otherwise the authored scene is drawn and no simulation
     // time passes.
-    ui_.begin_frame();
+    ui_.begin_frame(config_.inject_ui_input);
     ui_.draw_panels(context_);
 
     // The theme can change in the menu, which the UI has just drawn; the window

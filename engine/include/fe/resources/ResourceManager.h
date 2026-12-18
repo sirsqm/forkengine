@@ -79,6 +79,8 @@ public:
     // installed. These are what a loader calls to read its input.
     [[nodiscard]] Result<std::vector<u8>> read_binary(std::string_view path) const override;
     [[nodiscard]] Result<std::string> read_text(std::string_view path) const override;
+    // Read a project-relative reference from the mounted pack or reference base.
+    [[nodiscard]] Result<std::string> read_reference_text(std::string_view path) const;
     [[nodiscard]] bool exists(std::string_view path) const override;
     [[nodiscard]] const AssetLocation* resolve_asset(const AssetId& id) const override;
 

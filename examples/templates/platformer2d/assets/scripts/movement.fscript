@@ -1,0 +1,6 @@
+{
+  "rules": [
+    { "action": "MoveLeft", "velocity": [-4, 0, 0] },
+    { "action": "MoveRight", "velocity": [4, 0, 0] }
+  ]
+}

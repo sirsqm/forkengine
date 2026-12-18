@@ -19,17 +19,20 @@
 
 #include <doctest/doctest.h>
 
+#include "fe/core/FileSystem.h"
 #include "fe/physics3d/Collider3D.h"
 #include "fe/physics3d/Physics3DSystem.h"
 #include "fe/physics3d/RigidBody3D.h"
 #include "fe/platform/InputActions.h"
 #include "fe/platform/InputState.h"
 #include "fe/player/BuiltinBehaviours.h"
+#include "fe/resources/ResourceManager.h"
 #include "fe/scene/Node.h"
 #include "fe/scene/Scene.h"
 #include "fe/script/ScriptHost.h"
 #include "fe/script/ScriptRegistry.h"
 #include "fe/systems/FrameContext.h"
+#include <filesystem>
 
 #include <cmath>
 #include <memory>
@@ -930,4 +933,31 @@ TEST_CASE("the follow camera reconnects when its target is replaced") {
     second.transform().position = Vec3{10.0f, 0.0f, 0.0f};
     REQUIRE(follow->update(fixture.context).ok());
     CHECK(camera.transform().position.x > 9.0f);
+}
+
+TEST_CASE("ActionScript reloads valid rules and retains them on invalid edits") {
+    const auto directory = std::filesystem::temp_directory_path() / ("fork-action-" + Uuid::generate().to_string());
+    std::filesystem::create_directories(directory);
+    const auto path = (directory / "movement.fscript").string();
+    REQUIRE_FALSE(fs::write_text_file(path, R"({"rules":[{"action":"MoveForward","velocity":[1,0,0]}]})"));
+    ResourceManager resources;
+    resources.set_reference_base(directory.string());
+    Scene scene;
+    Node* node = scene.create_node("Actor");
+    ScriptHost host;
+    auto* script = attach_behaviour<player::ActionScript>(host, *node);
+    script->file = "movement.fscript";
+    Fixture fixture(1.0f);
+    fixture.context.resources = &resources;
+    fixture.press(Key::W);
+    REQUIRE_FALSE(script->update(fixture.context));
+    CHECK(node->transform().position.x == doctest::Approx(1.0f));
+    REQUIRE_FALSE(fs::write_text_file(path, "invalid"));
+    REQUIRE_FALSE(script->update(fixture.context));
+    CHECK(node->transform().position.x == doctest::Approx(2.0f));
+    REQUIRE_FALSE(fs::write_text_file(path, R"({"rules":[{"action":"MoveForward","velocity":[3,0,0]}]})"));
+    REQUIRE_FALSE(script->update(fixture.context));
+    CHECK(node->transform().position.x == doctest::Approx(5.0f));
+    std::error_code ec;
+    std::filesystem::remove_all(directory, ec);
 }

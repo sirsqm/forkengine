@@ -195,6 +195,7 @@ TEST_CASE("run reads each pass's time back from the profiler frame") {
         for (int i = 0; i < 2000; ++i) {
             sink += static_cast<double>(i) * (pass.empty() ? 1.0 : 0.5);
         }
+        static_cast<void>(sink);
         return Error::none();
     }));
 
