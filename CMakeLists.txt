@@ -9,7 +9,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 project(
   fork_engine
-  VERSION 0.2.0
+  VERSION 0.2.1
   DESCRIPTION "A modular open-source 2D/3D game engine"
   HOMEPAGE_URL "https://github.com/sqmyou/fork-engine"
   LANGUAGES C CXX

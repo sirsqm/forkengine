@@ -14,10 +14,12 @@ set_target_properties(fork_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BI
 add_test(NAME benchmark_smoke COMMAND fork_bench --scene mixed --frames 30 --warmup 5)
 
 # Measure repeated world-matrix queries across different hierarchy depths.
-add_executable(fork_editor_bench editor_bench.cpp)
-target_link_libraries(fork_editor_bench PRIVATE FE::editor_core fe_warnings)
-target_compile_features(fork_editor_bench PRIVATE cxx_std_20)
-set_target_properties(fork_editor_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+if(TARGET FE::editor_core)
+  add_executable(fork_editor_bench editor_bench.cpp)
+  target_link_libraries(fork_editor_bench PRIVATE FE::editor_core fe_warnings)
+  target_compile_features(fork_editor_bench PRIVATE cxx_std_20)
+  set_target_properties(fork_editor_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
 
 add_executable(fork_transform_bench transform_bench.cpp)
 target_link_libraries(fork_transform_bench PRIVATE FE::engine fe_warnings)

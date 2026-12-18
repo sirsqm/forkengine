@@ -367,10 +367,7 @@ void EditorUi::draw_transport_bar(EditorContext& context) {
     // edge the way a status bar does.
     const std::string scene_name = context.scene().name();
     const std::string path = context.scene_path().empty() ? "(unsaved)" : context.scene_path();
-    const std::string status = scene_name + "  -  " + path;
-    const float status_width = ImGui::CalcTextSize(status.c_str()).x + 150.0f;
     ImGui::SameLine();
-    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - status_width);
     ImGui::TextDisabled("%s", scene_name.c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("-");

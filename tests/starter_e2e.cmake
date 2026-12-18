@@ -1,4 +1,7 @@
 # Copy the projects so test exports never modify the examples.
+# Each run uses a fresh directory so stale assets cannot mask missing files.
+string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef run_id)
+set(WORK "${WORK}/${run_id}")
 file(MAKE_DIRECTORY "${WORK}")
 foreach(template platformer2d firstperson3d)
   set(project "${WORK}/${template}")

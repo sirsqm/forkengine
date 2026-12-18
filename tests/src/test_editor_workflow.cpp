@@ -124,6 +124,7 @@ TEST_CASE("selection duplication deletion and recovery preserve scripts and undo
     REQUIRE_FALSE(context.new_scene());
     Node* root = context.scene().create_node("Root");
     Node* child = root->create_child<Node>("Child");
+    const Uuid child_id = child->id();
     REQUIRE_FALSE(context.scripts().attach(*child, "WorkflowScript"));
     context.hierarchy().select(root);
     context.hierarchy().toggle_selection(child);
@@ -137,13 +138,13 @@ TEST_CASE("selection duplication deletion and recovery preserve scripts and undo
     context.hierarchy().select(context.scene().find_node(root->id()));
     REQUIRE(context.delete_selection());
     REQUIRE(context.undo());
-    CHECK(context.scripts().has_script(child->id()));
+    CHECK(context.scripts().has_script(child_id));
     context.mark_dirty();
     REQUIRE_FALSE(context.autosave());
     CHECK(context.is_dirty());
     REQUIRE_FALSE(context.recover_scene());
     CHECK(context.is_dirty());
-    CHECK(context.scripts().has_script(child->id()));
+    CHECK(context.scripts().has_script(child_id));
 }
 
 TEST_CASE("asset import rejects escaping paths and recovers missing identities") {

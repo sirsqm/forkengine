@@ -50,6 +50,7 @@ compile_commands.json
 # project puts them and are added with `git add -f` if they land elsewhere.
 !examples/demo3d_project/assets/meshes/*.obj
 !examples/game3d_project/assets/meshes/*.obj
+!examples/templates/firstperson3d/assets/meshes/cube.obj
 
 # OS cruft
 .DS_Store

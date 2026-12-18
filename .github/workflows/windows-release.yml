@@ -1,0 +1,42 @@
+name: Windows editor release
+
+on:
+  push:
+    tags:
+      - "windows-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^  VERSION ([0-9.]+)$').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_NAME -ne "windows-v$version") { throw "Tag does not match engine version" }
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFE_WARNINGS_AS_ERRORS=ON -DFE_BUILD_TESTS=OFF -DFE_BUILD_BENCHMARKS=OFF
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Package editor
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed" }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          ./packaging/windows/package_editor.ps1 -Build build -Output release -MakeNsis $nsis -Config Release
+          $installer = Get-ChildItem release -Filter "*.exe" | Select-Object -First 1
+          if (!$installer) { throw "Installer missing" }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii release/SHA256SUMS "$hash  $($installer.Name)"
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Fork Engine ${GITHUB_REF_NAME#windows-v} for Windows" --generate-notes --prerelease release/*

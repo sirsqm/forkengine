@@ -121,7 +121,7 @@ jobs:
           -DFE_BUILD_BENCHMARKS=OFF
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 3
 
       # The tag is checked against the version the binary was built with. The
       # packaging script stamps the archives with the build tree's version, so a
