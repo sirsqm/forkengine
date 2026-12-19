@@ -21,7 +21,8 @@
 #   * turns the desktop-only build options off by default: the editor is a
 #     desktop authoring tool with no business in a shipped game, the unit tests
 #     exercise the desktop paths, and the benchmark gate is a CI tool. A web
-#     configure may still override any of them.
+#     configure may still override any of them, because the defaults are applied
+#     only where the caller left the option unset (cmake/FEWebDefaults.cmake).
 #
 # What it deliberately does not do: it does not fetch or install emsdk. The ADR
 # records that an automation run does not download emsdk (it is a large download
@@ -53,25 +54,10 @@ endif()
 # reads to classify the target as web.
 include("${EMSCRIPTEN_ROOT}/cmake/Modules/Platform/Emscripten.cmake")
 
-# The engine's assets and generated pack are read at run time and served from a
-# single virtual filesystem, so a web build produces a JS/HTML pair rather than a
-# native executable.
-set(CMAKE_EXECUTABLE_SUFFIX ".js")
-
-# Web defaults. These are normal cache variables, so a caller can override them
-# on the command line; the editor has no web path yet, and the desktop-only
-# quality jobs (tests, benchmarks) are not meaningful for a wasm configure.
-set(FE_BUILD_EDITOR OFF CACHE BOOL "Build the Fork Engine editor" FORCE)
-set(FE_BUILD_TESTS OFF CACHE BOOL "Build the Fork Engine unit tests" FORCE)
-set(FE_BUILD_BENCHMARKS OFF CACHE BOOL "Build the Fork Engine benchmarks" FORCE)
-
-# A web build ships as an export directory (the shell, the pack, the wasm pair),
-# not as an installed tree: `cmake --install` would scatter the .js/.wasm glue
-# into bin/, which is not how a browser build is served. The export template is
-# the web packaging path (ADR-0071), so the install rules are off here. A caller
-# that wants them can still pass -DFE_INSTALL=ON.
-set(FE_INSTALL OFF CACHE BOOL "Generate install rules for the engine, editor, and tools" FORCE)
-
-# FE_USE_SYSTEM_DEPS=ON would look for host GLFW/nlohmann/doctest, none of which
-# are linkable into wasm; the fetches are pinned and cross-compile cleanly.
-set(FE_USE_SYSTEM_DEPS OFF CACHE BOOL "Prefer system-installed dependencies over FetchContent" FORCE)
+# The build-option defaults live in a pure function so a desktop-only test can
+# drive them without emsdk: the web configure turns the editor, the unit tests,
+# the benchmarks, the install rules, and system dependencies off, each only when
+# the caller did not set it. A `-DFE_BUILD_TESTS=ON` on the command line still
+# wins.
+include("${CMAKE_CURRENT_LIST_DIR}/../FEWebDefaults.cmake")
+fe_web_build_defaults()

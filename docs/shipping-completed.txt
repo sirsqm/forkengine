@@ -36,6 +36,7 @@ docs-dynamic-library-status
 editor-theme-toggle
 editor-ui-polish
 engine-branding
+emscripten-toolchain
 fixed-simulation-step
 force-at-offset
 gather

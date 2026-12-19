@@ -188,6 +188,21 @@ add_test(
     ${CMAKE_SOURCE_DIR}/cmake/tests/test_ci_web_job.cmake
 )
 
+# The web build defaults are applied by the Emscripten toolchain, which a desktop
+# configure never runs, so they are driven here in script mode. It asserts the
+# defaults apply only where the caller left an option unset (a `-D...=ON` must
+# survive; FORCE used to rewrite it) and that the desktop settings never take
+# them (docs/SHIPPING_QUEUE.md, `emscripten-toolchain`).
+add_test(
+  NAME web_build_defaults
+  COMMAND
+    ${CMAKE_COMMAND}
+    -DFE_WEB_DEFAULTS_CMAKE=${CMAKE_SOURCE_DIR}/cmake/FEWebDefaults.cmake
+    -DFE_SETTINGS_CMAKE=${CMAKE_SOURCE_DIR}/cmake/FESettings.cmake
+    -DTOOLCHAIN_CMAKE=${CMAKE_SOURCE_DIR}/cmake/toolchains/emscripten.cmake
+    -P ${CMAKE_SOURCE_DIR}/cmake/tests/test_web_build_defaults.cmake
+)
+
 # The planning documents are three files by decision, and that decision has been
 # undone by a later session twice. This guards it mechanically: it fails if a
 # merged plan reappears, if a document is missing or truncated, if AGENTS.md
