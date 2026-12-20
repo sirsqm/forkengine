@@ -150,15 +150,12 @@ private:
     bool camera_2d_seeded_ = false;
     u64 document_revision_ = 0;
 
-    // The in-progress left-button gesture in the viewport. A press arms it; once
-    // the cursor travels past a small threshold it becomes a move (`moved_`),
-    // and a release without one is a pick. `drag_origin_` is the selected node's
-    // world position when the move began and `drag_start_world_` is the world
-    // point under the cursor at that moment; the node is placed at
-    // `drag_origin_ + (cursor_world - drag_start_world_)` each frame, so it keeps
-    // the offset it was grabbed by and the gesture accumulates no rounding.
+    // The in-progress left-button gesture in the viewport. A press arms it, and
+    // `drag_origin_` is the selected node's world position when the move began;
+    // `drag_start_world_` is the world point under the cursor at that moment, so
+    // the node is placed at `drag_origin_ + (cursor_world - drag_start_world_)`
+    // each frame and keeps the offset it was grabbed by.
     bool armed_ = false;
-    bool moved_ = false;
     Vec2 press_pos_{};
     Vec2 drag_origin_{};
     Vec2 drag_start_world_{};

@@ -35,10 +35,6 @@ constexpr rhi::ClearColor kWindowClear{0.06f, 0.06f, 0.07f, 1.0f};
 // chrome so it is unambiguous which node is selected.
 constexpr ImU32 kSelectionColor = IM_COL32(255, 176, 32, 255);
 
-// How far the cursor must travel before a left press becomes a move rather than
-// a click. A few pixels, so a pick with a slightly unsteady hand still picks.
-constexpr f32 kDragThresholdPixels = 3.0f;
-
 // The clear colour the scene's active 2D camera asks for, or the window clear
 // when the scene has no 2D camera. Shared with the runtime's own policy.
 [[nodiscard]] rhi::ClearColor scene_clear_2d(const Scene& scene) noexcept {
