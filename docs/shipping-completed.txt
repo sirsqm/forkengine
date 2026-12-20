@@ -38,6 +38,7 @@ editor-ui-polish
 engine-branding
 emscripten-toolchain
 fixed-simulation-step
+frame-loop-stepping
 force-at-offset
 gather
 glsl-dialect-seam

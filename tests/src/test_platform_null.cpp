@@ -173,6 +173,39 @@ protected:
     void on_stop() override { stopped = true; }
 };
 
+// The same hand-driven host, but recording what each frame saw so a stepped run
+// can be compared frame by frame against one that run() drove. The fixed step
+// makes the recorded clock values independent of how long a frame actually took.
+class RecordingApp final : public Application {
+public:
+    explicit RecordingApp(Engine::Config config) : Application(config) {}
+
+    std::vector<f32> deltas;
+    std::vector<f64> elapsed;
+    u64 updates = 0;
+    u64 render_hook_calls = 0;
+    bool started = false;
+    bool stopped = false;
+
+protected:
+    Error on_start() override {
+        started = true;
+        (void)scene().create_node("Node");
+        schedule().add_system<CountSystem>();
+        return Error::none();
+    }
+
+    void on_update(f32 delta_time) override {
+        ++updates;
+        deltas.push_back(delta_time);
+        elapsed.push_back(engine().elapsed_time());
+    }
+
+    void on_render(f32) override { ++render_hook_calls; }
+
+    void on_stop() override { stopped = true; }
+};
+
 } // namespace
 
 TEST_CASE("the default window backend is the real one") {
@@ -423,6 +456,48 @@ TEST_CASE("stepping the frame loop by hand matches run()") {
 
     app.shutdown();
     CHECK(app.stopped);
+}
+
+TEST_CASE("stepping N frames by hand observes the same per-frame invariants as run()") {
+    // The acceptance test for the frame primitives: a host that owns the frame
+    // schedule steps exactly as many frames as run() would, and every frame sees
+    // the same delta, the same elapsed time, and the same hook and system calls.
+    Engine::Config config = null_config();
+    config.fixed_delta_time = 1.0f / 60.0f;
+
+    RecordingApp driven_by_run(config);
+    driven_by_run.set_headless(7);
+    REQUIRE(driven_by_run.run() == 0);
+
+    RecordingApp stepped(config);
+    stepped.set_headless(7);
+    REQUIRE(stepped.initialize().ok());
+    for (u32 frame = 0; frame < 7; ++frame) {
+        REQUIRE(stepped.step_frame());
+    }
+    CHECK_FALSE(stepped.step_frame());
+    stepped.shutdown();
+
+    CHECK(driven_by_run.started);
+    CHECK(stepped.started);
+    CHECK(driven_by_run.stopped);
+    CHECK(stepped.stopped);
+
+    CHECK(stepped.updates == driven_by_run.updates);
+    CHECK(stepped.updates == 7);
+    CHECK(stepped.render_hook_calls == driven_by_run.render_hook_calls);
+    const auto* run_system = static_cast<const CountSystem*>(driven_by_run.schedule().find("CountSystem"));
+    const auto* stepped_system = static_cast<const CountSystem*>(stepped.schedule().find("CountSystem"));
+    REQUIRE(run_system != nullptr);
+    REQUIRE(stepped_system != nullptr);
+    CHECK(run_system->runs() == 7);
+    CHECK(stepped_system->runs() == run_system->runs());
+    REQUIRE(stepped.deltas.size() == driven_by_run.deltas.size());
+    REQUIRE(stepped.elapsed.size() == driven_by_run.elapsed.size());
+    for (usize frame = 0; frame < stepped.deltas.size(); ++frame) {
+        CHECK(stepped.deltas[frame] == driven_by_run.deltas[frame]);
+        CHECK(stepped.elapsed[frame] == driven_by_run.elapsed[frame]);
+    }
 }
 
 TEST_CASE("a stepped loop stops at the headless frame count and runs on_stop") {
