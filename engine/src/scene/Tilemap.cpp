@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace fe {
@@ -34,12 +35,38 @@ void Tilemap::resize(u32 new_width, u32 new_height, i32 fill) {
     width = new_width;
     height = new_height;
     cells.assign(cell_count(), fill);
+    flips.assign(cell_count(), 0);
 }
 
 void Tilemap::clear(i32 fill) noexcept {
     for (i32& cell : cells) {
         cell = fill;
     }
+    for (u8& flags : flips) {
+        flags = 0;
+    }
+}
+
+u8 Tilemap::flip_at(u32 x, u32 y) const noexcept {
+    if (!in_bounds(x, y)) {
+        return 0;
+    }
+    const usize index = static_cast<usize>(y) * width + x;
+    if (index >= flips.size()) {
+        return 0;
+    }
+    return flips[index] & (kFlipHorizontal | kFlipVertical);
+}
+
+void Tilemap::set_flip(u32 x, u32 y, u8 flags) noexcept {
+    if (!in_bounds(x, y)) {
+        return;
+    }
+    const usize index = static_cast<usize>(y) * width + x;
+    if (index >= flips.size()) {
+        return;
+    }
+    flips[index] = flags & (kFlipHorizontal | kFlipVertical);
 }
 
 bool Tilemap::is_solid(u32 x, u32 y) const noexcept {
@@ -114,6 +141,15 @@ std::string Tilemap::to_json() const {
     document["width"] = width;
     document["height"] = height;
     document["cells"] = cells;
+    // Omitted when no cell is flipped, so a map written before flips existed
+    // keeps the document shape it had.
+    if (std::any_of(flips.begin(), flips.end(), [](u8 flags) { return flags != 0; })) {
+        nlohmann::json list = nlohmann::json::array();
+        for (const u8 flags : flips) {
+            list.push_back(static_cast<int>(flags));
+        }
+        document["flips"] = std::move(list);
+    }
     // The solid tile list rides in the same document rather than a second
     // property, so the grid and its solidity serialize together and cannot
     // disagree after a load.
@@ -140,6 +176,7 @@ bool Tilemap::from_json(std::string_view text) {
     u32 new_width = 0;
     u32 new_height = 0;
     std::vector<i32> new_cells;
+    std::vector<u8> new_flips;
     std::vector<i32> new_solid;
     std::vector<TileAnimation> new_animations;
     try {
@@ -151,6 +188,24 @@ bool Tilemap::from_json(std::string_view text) {
         new_height = document.value("height", 0u);
         if (document.contains("cells") && document.at("cells").is_array()) {
             new_cells = document.at("cells").get<std::vector<i32>>();
+        }
+        // Absent in a document written before flips existed, which the empty
+        // default reads as "no cell is flipped". A present but malformed list is
+        // rejected rather than guessed at, like the animation list below.
+        if (document.contains("flips")) {
+            if (!document.at("flips").is_array()) {
+                return false;
+            }
+            for (const nlohmann::json& entry : document.at("flips")) {
+                if (!entry.is_number_integer()) {
+                    return false;
+                }
+                const int flags = entry.get<int>();
+                if (flags < 0 || flags > (Tilemap::kFlipHorizontal | Tilemap::kFlipVertical)) {
+                    return false;
+                }
+                new_flips.push_back(static_cast<u8>(flags));
+            }
         }
         // Absent in a document written before solidity existed, which the empty
         // default reads as "every non-empty tile is solid".
@@ -189,10 +244,19 @@ bool Tilemap::from_json(std::string_view text) {
     if (new_cells.size() != static_cast<usize>(new_width) * new_height) {
         return false;
     }
+    // A flags list is one byte per cell; a document that disagrees with its own
+    // grid is rejected rather than read past the end of either vector.
+    if (!new_flips.empty() && new_flips.size() != new_cells.size()) {
+        return false;
+    }
+    if (new_flips.empty()) {
+        new_flips.assign(new_cells.size(), 0);
+    }
 
     width = new_width;
     height = new_height;
     cells = std::move(new_cells);
+    flips = std::move(new_flips);
     solid_tiles = std::move(new_solid);
     animations = std::move(new_animations);
     // A loaded map starts its animation from the first frame; the clock is

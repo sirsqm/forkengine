@@ -311,8 +311,9 @@ usize extract_text_into(FrameArena& arena, const Scene& scene, std::span<SpriteI
                         JobSystem* jobs = nullptr);
 
 // An upper bound on the number of sprite instances `scene` can produce: one
-// sprite per node, plus one per non-empty cell of every tilemap, plus one per
-// byte of every label's text. A caller sizing an arena destination uses this so
+// sprite per node (nine for a node whose sprite carries a nine-slice border),
+// plus one per non-empty cell of every tilemap, plus one per byte of every
+// label's text. A caller sizing an arena destination uses this so
 // the extraction can never overflow the span. It walks the scene once and
 // allocates nothing.
 //

@@ -96,6 +96,15 @@ public:
     // a map and the sprites over it are ordered together.
     i32 layer = 0;
 
+    // Per-cell flip flags. A tile drawn with `kFlipHorizontal` or
+    // `kFlipVertical` samples its tileset sub-rectangle mirrored on that axis,
+    // so a wall, a ground tile, or a corner can be reused instead of duplicated
+    // in the tileset. The flags are stored beside the grid rather than packed
+    // into the cell value, so `cells` still means a tile index and the solidity
+    // and animation lookups are unchanged.
+    static constexpr u8 kFlipHorizontal = 1u << 0;
+    static constexpr u8 kFlipVertical = 1u << 1;
+
     // The map grid: `height` rows of `width` cells, row-major from the top-left.
     // Kept consistent with `cells.size() == width * height` by resize(); a
     // hand-built component that breaks that invariant reads as empty rather than
@@ -103,6 +112,10 @@ public:
     u32 width = 0;
     u32 height = 0;
     std::vector<i32> cells;
+
+    // One flags byte per cell, row-major and in step with `cells`. A grid built
+    // by hand without this vector reads every cell as unflipped.
+    std::vector<u8> flips;
 
     // The tile indices that act as solid ground. Empty (the default) means every
     // non-empty cell is solid, so a map authored before this field behaves as
@@ -144,6 +157,15 @@ public:
     // Writes the tile index at (x, y). Out-of-bounds writes are ignored, so a
     // tool that walks a rectangle past the edge cannot corrupt the grid.
     void set(u32 x, u32 y, i32 tile) noexcept;
+
+    // The flip flags at (x, y), or zero out of bounds or on a grid whose flags
+    // vector is shorter than its cell count.
+    [[nodiscard]] u8 flip_at(u32 x, u32 y) const noexcept;
+
+    // Writes the flip flags at (x, y). Only the two defined bits are stored, so
+    // a stray value cannot smuggle another meaning into a saved document.
+    // Out-of-bounds writes are ignored, like set().
+    void set_flip(u32 x, u32 y, u8 flags) noexcept;
 
     // True when the tile at (x, y) is solid ground: a non-empty cell whose tile
     // is in `solid_tiles` (or, when that list is empty, any non-empty tile).

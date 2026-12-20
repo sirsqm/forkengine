@@ -197,6 +197,22 @@ void declare_builtin_actions(ActionMap& map) {
     // be idle while the left thumb is on the stick. It deliberately overlaps no
     // movement region, so a thumb on "jump" cannot also be read as a direction.
     map.bind_touch_region(jump, 0.75f, 0.75f, 1.0f, 1.0f);
+
+    // A standard-layout controller. The left stick moves and the right stick
+    // looks, matching the keyboard's camera-relative movement; the south face
+    // button jumps and the west face button runs, the layout every console
+    // player already knows. A stick's Y axis is positive down (the platform's
+    // screen convention), so forward and look-up are the negative direction.
+    map.bind_gamepad_button(jump, GamepadButton::South);
+    map.bind_gamepad_button(run, GamepadButton::West);
+    map.bind_gamepad_axis(forward, GamepadAxis::LeftY, -1.0f, 0.5f);
+    map.bind_gamepad_axis(back, GamepadAxis::LeftY, 1.0f, 0.5f);
+    map.bind_gamepad_axis(left, GamepadAxis::LeftX, -1.0f, 0.5f);
+    map.bind_gamepad_axis(right, GamepadAxis::LeftX, 1.0f, 0.5f);
+    map.bind_gamepad_axis(look_up, GamepadAxis::RightY, -1.0f, 0.5f);
+    map.bind_gamepad_axis(look_down, GamepadAxis::RightY, 1.0f, 0.5f);
+    map.bind_gamepad_axis(look_left, GamepadAxis::RightX, -1.0f, 0.5f);
+    map.bind_gamepad_axis(look_right, GamepadAxis::RightX, 1.0f, 0.5f);
 }
 
 Error PlatformerController2D::update(const FrameContext& context) {

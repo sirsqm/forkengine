@@ -259,6 +259,81 @@ TEST_CASE("one looping voice and one one-shot mix to the exact expected samples"
     CHECK(voices[1].frames_played == 2);
 }
 
+TEST_CASE("a looping voice wraps to its region's start, not to sample zero") {
+    auto clip = mono_clip(8000, {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f});
+
+    audio::Voice voice;
+    voice.clip = clip.get();
+    voice.loop = true;
+    voice.loop_start = 4.0;
+    voice.loop_end = 8.0;
+    voice.position = 8.0; // at the region's end
+
+    f32 output[2] = {};
+    static_cast<void>(audio::mix_voices(&voice, 1, output, 2, 1, 8000));
+
+    // The wrap lands on frame 4 (0.5), not frame 0 (0.1).
+    CHECK(output[0] == doctest::Approx(0.5f));
+    CHECK(output[1] == doctest::Approx(0.6f));
+}
+
+TEST_CASE("a loop region resolves to the whole clip when unset, invalid, or out of range") {
+    audio::AudioSource source;
+    f64 start = -1.0;
+    f64 end = -1.0;
+
+    // The default zero-length region is the whole clip.
+    source.loop_region(8000, 8000, start, end);
+    CHECK(start == doctest::Approx(0.0));
+    CHECK(end == doctest::Approx(8000.0));
+
+    // A valid region is resolved in frames (two seconds of audio here).
+    source.loop_start = 1.0f;
+    source.loop_end = 1.5f;
+    source.loop_region(16000, 8000, start, end);
+    CHECK(start == doctest::Approx(8000.0));
+    CHECK(end == doctest::Approx(12000.0));
+
+    // A region past the clip is clamped, and a clamped-empty region falls back
+    // to the whole clip rather than reading out of bounds.
+    source.loop_start = 1.0f;
+    source.loop_end = 100.0f;
+    source.loop_region(8000, 8000, start, end);
+    CHECK(start == doctest::Approx(0.0));
+    CHECK(end == doctest::Approx(8000.0));
+
+    // An end before the start is also the whole clip.
+    source.loop_start = 2.0f;
+    source.loop_end = 1.0f;
+    source.loop_region(8000, 8000, start, end);
+    CHECK(start == doctest::Approx(0.0));
+    CHECK(end == doctest::Approx(8000.0));
+}
+
+TEST_CASE("an audio source's loop region reaches the mixer through the system") {
+    auto clip = mono_clip(8000, {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f});
+
+    Scene scene;
+    Node* node = scene.create_node("Source");
+    auto* source = node->add_component<audio::AudioSource>();
+    source->clip = clip;
+    source->loop = true;
+    source->loop_start = 4.0f / 8000.0f;
+    source->loop_end = 8.0f / 8000.0f;
+    // Start at the region's end, so the first mixed sample proves the wrap went
+    // to the region's start rather than to sample zero.
+    source->start_offset = 8.0f / 8000.0f;
+
+    audio::AudioSystem system;
+    system.set_sample_rate(8000);
+    system.set_channels(1);
+    FrameContext context;
+    context.delta_time = 1.0f / 8000.0f;
+    system.update(context, scene);
+
+    CHECK(system.last_peak() == doctest::Approx(0.5f));
+}
+
 TEST_CASE("a start offset begins playback at that sample") {
     // Eight mono frames at 8 kHz: silent for the first four, then 0.5. A single
     // output frame is mixed per update, so last_peak() is exactly the sample the

@@ -69,6 +69,10 @@ void register_audio_source(Registry& registry) {
                                                                    ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_scalar<audio::AudioSource, bool>("loop", &audio::AudioSource::loop, ValueKind::Bool, &defaults));
+    desc.properties.push_back(make_scalar<audio::AudioSource, f32>("loop_start", &audio::AudioSource::loop_start,
+                                                                   ValueKind::Float, &defaults));
+    desc.properties.push_back(
+        make_scalar<audio::AudioSource, f32>("loop_end", &audio::AudioSource::loop_end, ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_scalar<audio::AudioSource, bool>("stream", &audio::AudioSource::stream, ValueKind::Bool, &defaults));
     desc.properties.push_back(make_scalar<audio::AudioSource, bool>("play_on_start", &audio::AudioSource::play_on_start,

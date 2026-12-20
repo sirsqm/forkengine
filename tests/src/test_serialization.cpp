@@ -191,6 +191,25 @@ TEST_CASE("a sprite's pivot survives a round trip") {
     CHECK(reloaded->pivot == Vec2{0.0f, 1.0f});
 }
 
+TEST_CASE("a node's tag survives a round trip") {
+    Scene original;
+    original.create_node("Tagged")->set_tag("enemy");
+    (void)original.create_node("Plain");
+
+    auto text = serialization::scene::to_json(original);
+    REQUIRE(text);
+
+    Scene restored;
+    REQUIRE_FALSE(serialization::scene::from_json(text.value(), restored));
+
+    const Node* tagged = restored.find_node_by_name("Tagged");
+    REQUIRE(tagged != nullptr);
+    CHECK(tagged->tag() == "enemy");
+    const Node* plain = restored.find_node_by_name("Plain");
+    REQUIRE(plain != nullptr);
+    CHECK(plain->tag().empty());
+}
+
 TEST_CASE("a component's id is distinct per component and stable across a move") {
     Scene scene;
     Node* node = scene.create_node("Thing");

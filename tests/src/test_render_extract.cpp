@@ -606,3 +606,86 @@ TEST_CASE("an inactive subtree is absent from the extracted draw list") {
     REQUIRE(instances.size() == 1);
     CHECK((instances[0].sprite == sprite));
 }
+
+TEST_CASE("a nine-slice sprite emits nine quads and keeps its corner texels unscaled") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 32, 32);
+
+    Scene scene;
+    scene.create_node("Camera")->add_component<Camera2D>();
+    Node* node = scene.create_node("Panel");
+    auto* sprite = node->add_component<Sprite2D>();
+    sprite->texture = texture;
+    sprite->size = Vec2{64.0f, 64.0f};
+    sprite->nine_slice_border = Vec4{8.0f, 8.0f, 8.0f, 8.0f};
+    node->transform().position = Vec3{10.0f, 20.0f, 0.0f};
+
+    renderer2d::Renderer2D renderer;
+    REQUIRE(renderer.initialize(device).ok());
+
+    std::vector<render::SpriteInstance> instances;
+    renderer.extract(scene, instances);
+
+    REQUIRE(instances.size() == 9);
+    for (const auto& instance : instances) {
+        CHECK((instance.sprite == sprite));
+        CHECK((instance.texture == &texture->texture()));
+    }
+
+    // Extraction is row-major from the bottom-left: corner, edge, corner.
+    CHECK(instances[0].size == Vec2{8.0f, 8.0f});
+    CHECK(instances[1].size == Vec2{48.0f, 8.0f});
+    CHECK(instances[2].size == Vec2{8.0f, 8.0f});
+    CHECK(instances[3].size == Vec2{8.0f, 48.0f});
+    CHECK(instances[4].size == Vec2{48.0f, 48.0f});
+    CHECK(instances[5].size == Vec2{8.0f, 48.0f});
+    CHECK(instances[6].size == Vec2{8.0f, 8.0f});
+    CHECK(instances[7].size == Vec2{48.0f, 8.0f});
+    CHECK(instances[8].size == Vec2{8.0f, 8.0f});
+
+    // The 64x64 quad is centred on the node; each corner sits at its own corner.
+    const Vec3 bottom_left = transform_point(instances[0].world, Vec3{});
+    CHECK(bottom_left.x == doctest::Approx(-18.0f));
+    CHECK(bottom_left.y == doctest::Approx(-8.0f));
+    const Vec3 centre = transform_point(instances[4].world, Vec3{});
+    CHECK(centre.x == doctest::Approx(10.0f));
+    CHECK(centre.y == doctest::Approx(20.0f));
+    const Vec3 top_right = transform_point(instances[8].world, Vec3{});
+    CHECK(top_right.x == doctest::Approx(38.0f));
+    CHECK(top_right.y == doctest::Approx(48.0f));
+
+    // The border is 8 texels of a 32-texel texture, so each corner samples a
+    // quarter of the source on each axis and the centre samples the middle half.
+    CHECK(instances[0].uv == Vec4{0.0f, 0.75f, 0.25f, 1.0f});
+    CHECK(instances[4].uv == Vec4{0.25f, 0.25f, 0.75f, 0.75f});
+    CHECK(instances[8].uv == Vec4{0.75f, 0.0f, 1.0f, 0.25f});
+
+    // The arena bound must allow for the eight extra quads.
+    CHECK(render::sprite_instance_bound(scene) >= 9);
+}
+
+TEST_CASE("a sprite with no nine-slice border still emits exactly one stretched quad") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 32, 32);
+
+    Scene scene;
+    scene.create_node("Camera")->add_component<Camera2D>();
+    Node* node = scene.create_node("Panel");
+    auto* sprite = node->add_component<Sprite2D>();
+    sprite->texture = texture;
+    sprite->size = Vec2{64.0f, 64.0f};
+
+    renderer2d::Renderer2D renderer;
+    REQUIRE(renderer.initialize(device).ok());
+
+    std::vector<render::SpriteInstance> instances;
+    renderer.extract(scene, instances);
+
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].size == Vec2{64.0f, 64.0f});
+    CHECK(instances[0].uv == Vec4{0.0f, 0.0f, 1.0f, 1.0f});
+}

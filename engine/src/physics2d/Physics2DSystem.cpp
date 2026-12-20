@@ -43,6 +43,19 @@ constexpr f32 kTileFriction = 0.7f;
     return std::clamp(value, 0.0f, 1.0f);
 }
 
+// Caps a velocity's magnitude at `max_speed`, preserving its direction. A
+// non-positive limit disables the clamp, so the default leaves the value
+// untouched. A zero velocity has no direction to scale and stays zero.
+void clamp_speed(Vec2& velocity, f32 max_speed) noexcept {
+    if (max_speed <= 0.0f) {
+        return;
+    }
+    const f32 speed = velocity.length();
+    if (speed > max_speed) {
+        velocity = velocity * (max_speed / speed);
+    }
+}
+
 // The 2D cross product of a vector and a scalar: the tangential velocity a body
 // at offset `r` from the contact contributes from an angular velocity `w`. In
 // 2D this is (-r.y * w, r.x * w), the rotation of `r` by 90 degrees scaled by w.
@@ -414,6 +427,10 @@ void Physics2DSystem::update(const FrameContext& context, Scene& scene) {
         if (angular_damping > 0.0f) {
             entry.angular_velocity *= std::max(0.0f, 1.0f - angular_damping * delta_time);
         }
+        // The speed limit is applied to the integrated velocity, before the
+        // position step, so a body that was launched too fast cannot tunnel in
+        // this frame. The direction is preserved; only the magnitude shrinks.
+        clamp_speed(entry.velocity, entry.body->max_speed);
     }
 
     // Integrate position and rotation from the updated velocities. The previous
@@ -703,6 +720,9 @@ void Physics2DSystem::update(const FrameContext& context, Scene& scene) {
         if (entry.inv_mass <= 0.0f || asleep_[i]) {
             continue;
         }
+        // Contacts can add speed after the integration-time clamp, so apply it
+        // once more before publishing the velocity the step ends with.
+        clamp_speed(entry.velocity, entry.body->max_speed);
         entry.body->velocity = entry.velocity;
         entry.body->angular_velocity = entry.angular_velocity;
         Node* node = entry.node;

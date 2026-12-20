@@ -243,6 +243,48 @@ TEST_CASE("an inactive node hides its subtree from the scene traversal") {
     CHECK(visited[3] == "Sibling");
 }
 
+TEST_CASE("a tag query returns exactly the tagged nodes in scene order") {
+    Scene scene;
+    Node* root = scene.create_node("Root");
+    root->set_tag("enemy");
+    Node* first = root->create_child<Node>("First");
+    first->set_tag("enemy");
+    Node* untagged = root->create_child<Node>("Untagged");
+    Node* second = scene.create_node("Second");
+    second->set_tag("enemy");
+    Node* pickup = scene.create_node("Pickup");
+    pickup->set_tag("pickup");
+
+    const std::vector<Node*> enemies = scene.find_nodes_by_tag("enemy");
+    REQUIRE(enemies.size() == 3);
+    CHECK((enemies[0] == root));
+    CHECK((enemies[1] == first));
+    CHECK((enemies[2] == second));
+
+    const std::vector<Node*> pickups = scene.find_nodes_by_tag("pickup");
+    REQUIRE(pickups.size() == 1);
+    CHECK((pickups[0] == pickup));
+
+    // An empty tag is the absence of a tag, not a wildcard.
+    CHECK(scene.find_nodes_by_tag("").empty());
+    CHECK(scene.find_nodes_by_tag("missing").empty());
+    CHECK((untagged->tag().empty()));
+}
+
+TEST_CASE("an inactive subtree is omitted from a tag query") {
+    Scene scene;
+    Node* parent = scene.create_node("Parent");
+    parent->set_tag("enemy");
+    Node* child = parent->create_child<Node>("Child");
+    child->set_tag("enemy");
+
+    parent->set_active(false);
+    CHECK(scene.find_nodes_by_tag("enemy").empty());
+
+    parent->set_active(true);
+    CHECK(scene.find_nodes_by_tag("enemy").size() == 2);
+}
+
 TEST_CASE("an inactive child is skipped without hiding its active siblings") {
     Scene scene;
     Node* parent = scene.create_node("Parent");

@@ -91,6 +91,19 @@ Node* Scene::find_node_by_name(std::string_view name) const noexcept {
     return found;
 }
 
+std::vector<Node*> Scene::find_nodes_by_tag(std::string_view tag) const {
+    std::vector<Node*> found;
+    if (tag.empty()) {
+        return found;
+    }
+    for_each_node([&](Node& node) {
+        if (std::string_view(node.tag()) == tag) {
+            found.push_back(&node);
+        }
+    });
+    return found;
+}
+
 Component* Scene::find_component(const Uuid& id) const noexcept {
     Component* found = nullptr;
     for_each_node([&](Node& node) {

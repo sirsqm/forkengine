@@ -874,3 +874,106 @@ TEST_CASE("a malformed animation list is rejected and leaves the map unchanged")
     REQUIRE(map.animations.size() == 1);
     CHECK(map.animations[0].tile == 4);
 }
+
+// ---------------------------------------------------------------------------
+// Per-cell flip flags.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("a tilemap cell's flip flags are stored, masked, and round-tripped") {
+    Tilemap map;
+    map.columns = 2;
+    map.rows = 1;
+    map.resize(2, 1, 0);
+
+    CHECK(map.flip_at(0, 0) == 0);
+    map.set_flip(0, 0, Tilemap::kFlipHorizontal | Tilemap::kFlipVertical);
+    CHECK(map.flip_at(0, 0) == (Tilemap::kFlipHorizontal | Tilemap::kFlipVertical));
+
+    // Only the two defined bits are stored.
+    map.set_flip(1, 0, 0xFF);
+    CHECK(map.flip_at(1, 0) == (Tilemap::kFlipHorizontal | Tilemap::kFlipVertical));
+
+    auto text = map.to_json();
+    CHECK(text.find("\"flips\"") != std::string::npos);
+
+    Tilemap loaded;
+    REQUIRE(loaded.from_json(text));
+    CHECK(loaded.flip_at(0, 0) == (Tilemap::kFlipHorizontal | Tilemap::kFlipVertical));
+    CHECK(loaded.flip_at(1, 0) == (Tilemap::kFlipHorizontal | Tilemap::kFlipVertical));
+
+    // A map with no flags keeps the document shape it had, and a document
+    // without the field loads as unflipped.
+    Tilemap unflipped;
+    unflipped.resize(1, 1, 0);
+    CHECK(unflipped.to_json().find("\"flips\"") == std::string::npos);
+    Tilemap legacy;
+    REQUIRE(legacy.from_json(R"({"width":1,"height":1,"cells":[0]})"));
+    CHECK(legacy.flip_at(0, 0) == 0);
+
+    // A flags list that disagrees with the grid is rejected.
+    Tilemap bad;
+    CHECK_FALSE(bad.from_json(R"({"width":1,"height":1,"cells":[0],"flips":[1,2]})"));
+
+    // Clearing the cells clears the flags with them, and resizing starts fresh.
+    loaded.clear();
+    CHECK(loaded.flip_at(0, 0) == 0);
+    map.set_flip(0, 0, Tilemap::kFlipHorizontal);
+    map.resize(1, 1, 0);
+    CHECK(map.flip_at(0, 0) == 0);
+}
+
+TEST_CASE("a flipped tile mirrors its UV rectangle and an unflipped cell is unchanged") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 64, 32);
+
+    Scene scene;
+    Node* node = scene.create_node("Ground");
+    auto* map = node->add_component<Tilemap>();
+    map->texture = texture;
+    map->columns = 4;
+    map->rows = 2;
+    map->resize(3, 1, 0);
+    map->set(0, 0, 0);
+    map->set(1, 0, 0);
+    map->set(2, 0, 0);
+    map->set_flip(1, 0, Tilemap::kFlipHorizontal);
+    map->set_flip(2, 0, Tilemap::kFlipHorizontal | Tilemap::kFlipVertical);
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 3);
+
+    // Tile 0 is the top-left cell of a 4x2 tileset: (0, 0, 0.25, 0.5).
+    CHECK(instances[0].uv == Vec4{0.0f, 0.0f, 0.25f, 0.5f});
+    CHECK(instances[1].uv == Vec4{0.25f, 0.0f, 0.0f, 0.5f});
+    CHECK(instances[2].uv == Vec4{0.25f, 0.5f, 0.0f, 0.0f});
+}
+
+TEST_CASE("tile flip flags survive the scene serializer") {
+    reflect::register_tilemap_types();
+
+    Scene original;
+    Node* node = original.create_node("Ground");
+    auto* map = node->add_component<Tilemap>();
+    map->columns = 2;
+    map->rows = 1;
+    map->resize(2, 1, 0);
+    map->set(0, 0, 0);
+    map->set(1, 0, 0);
+    map->set_flip(1, 0, Tilemap::kFlipVertical);
+
+    auto text = serialization::scene::to_json(original);
+    REQUIRE(text);
+
+    Scene restored;
+    REQUIRE_FALSE(serialization::scene::from_json(text.value(), restored));
+
+    const Node* restored_node = restored.find_node_by_name("Ground");
+    REQUIRE(restored_node != nullptr);
+    const auto* restored_map = restored_node->get_component<Tilemap>();
+    REQUIRE(restored_map != nullptr);
+    CHECK(restored_map->flip_at(0, 0) == 0);
+    CHECK(restored_map->flip_at(1, 0) == Tilemap::kFlipVertical);
+}

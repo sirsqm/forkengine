@@ -13,6 +13,7 @@ audio-master-volume
 audio-pack-streaming
 audio-pan-smoothing
 audio-source-fade
+audio-source-loop-region
 audio-source-start-offset
 benchmark
 blend-clip-events
@@ -24,6 +25,7 @@ camera2d-screen-shake
 camera2d-zoom-clamp
 character-jump-buffer
 collect3d-positional-cue
+collect3d-scene-font-references
 collider-enabled-flag
 collision-filtering-and-triggers
 contact-event-geometry
@@ -40,6 +42,7 @@ emscripten-toolchain
 fixed-simulation-step
 frame-loop-stepping
 force-at-offset
+gamepad-input
 gather
 glsl-dialect-seam
 headless-browser-verification
@@ -71,8 +74,10 @@ physics-per-collider-restitution-threshold
 physics-world-point-force
 physics2d-ccd
 physics2d-rotational-ccd
+physics2d-velocity-clamp
 physics3d-ccd
 physics3d-oriented-box
+physics3d-rotational-ccd
 playable-3d-web-game
 release-launcher-executable
 release-version-stamping
@@ -85,6 +90,7 @@ render-graph-timings
 renderer3d-graph-passes
 scene-node-active-flag
 scene-node-reparent-preserve-world
+scene-node-tag-query
 scene-prefab-instancing
 schedule
 scripting-native-modules
@@ -102,6 +108,7 @@ split
 sprite-animation-finish-event
 sprite-animation-speed
 sprite2d-flip
+sprite2d-nine-slice
 sprite2d-pivot
 stacked-additive-layers
 suspend-resume
@@ -112,6 +119,7 @@ text-label-tracking
 tilemap-animated-tiles
 tilemap-collision
 tilemap-layer-offset
+tilemap-tile-flip
 touch-fullscreen-prompt
 touch-gesture-regions
 touch-input-actions
@@ -122,12 +130,15 @@ ui-focus-navigation
 ui-focus-navigation-wrap
 ui-focus-repeat-tuning
 ui-scroll-and-masks
+ui-scroll-clamp-and-inertia
 ui-wheel-scroll
 viewport-scene-cameras
 web-audio-context
 web-build-in-ci-artifacts
+web-export-template
 web-gameplay-logic
 web-renderer3d-frame-allocations
+web-resize-and-dpr
 web-smoke-test-ci
 web-visibility-pause
 web-window-backend

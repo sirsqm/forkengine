@@ -36,6 +36,7 @@
 
 #include <cmath>
 #include <memory>
+#include <string_view>
 
 // doctest stringifies through std::ostream; MSVC's <string_view> does not pull
 // it in (the trap in AGENTS.md).
@@ -119,6 +120,51 @@ TEST_CASE("the built-in actions are declared once and findable by name") {
     CHECK(actions.find(player::actions::kRun) != ActionMap::kNone);
     CHECK(actions.find(player::actions::kJump) != ActionMap::kNone);
     CHECK(actions.find("NotAnAction") == ActionMap::kNone);
+}
+
+TEST_CASE("the built-in layout drives its actions from a standard gamepad") {
+    // The gamepad half of the acceptance for `gamepad-input`: the built-in
+    // layout, not a hand-written map, must map a standard pad to the same
+    // actions a key does.
+    Fixture pad;
+    const auto down = [&pad](std::string_view name) {
+        const ActionMap::Id id = pad.actions.find(name);
+        REQUIRE(id != ActionMap::kNone);
+        return pad.actions.is_down(id);
+    };
+    pad.input.on_gamepad_connected(0, true);
+    pad.input.on_gamepad_button(0, GamepadButton::South, true);
+    pad.actions.update(pad.input, kViewport);
+    CHECK(down(player::actions::kJump));
+
+    Fixture keys;
+    keys.press(Key::Space);
+    CHECK(keys.actions.is_down(keys.actions.find(player::actions::kJump)));
+
+    // The left stick's vertical axis: negative is forward (up on screen).
+    pad.input.on_gamepad_axis(0, GamepadAxis::LeftY, -0.9f);
+    pad.actions.update(pad.input, kViewport);
+    CHECK(down(player::actions::kMoveForward));
+    CHECK_FALSE(down(player::actions::kMoveBack));
+
+    pad.input.on_gamepad_axis(0, GamepadAxis::LeftY, 0.9f);
+    pad.actions.update(pad.input, kViewport);
+    CHECK_FALSE(down(player::actions::kMoveForward));
+    CHECK(down(player::actions::kMoveBack));
+
+    // A pair of opposite actions comes from one signed axis, the same way the
+    // A/D keys drive MoveLeft and MoveRight.
+    pad.input.on_gamepad_axis(0, GamepadAxis::LeftY, 0.0f);
+    pad.input.on_gamepad_axis(0, GamepadAxis::LeftX, 0.9f);
+    pad.actions.update(pad.input, kViewport);
+    CHECK(down(player::actions::kMoveRight));
+    CHECK_FALSE(down(player::actions::kMoveLeft));
+
+    // The right stick looks, so a pad-only player can aim without a mouse.
+    pad.input.on_gamepad_axis(0, GamepadAxis::RightX, -0.9f);
+    pad.actions.update(pad.input, kViewport);
+    CHECK(down(player::actions::kLookLeft));
+    CHECK_FALSE(down(player::actions::kLookRight));
 }
 
 TEST_CASE("a key moves a MoveNode3D and the same touch region moves it too") {

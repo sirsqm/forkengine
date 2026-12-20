@@ -84,6 +84,11 @@ using json = nlohmann::json;
     json j;
     j["id"] = node.id();
     j["name"] = node.name();
+    // Written only when set, so a scene authored before tags existed saves
+    // byte-for-byte as it did.
+    if (!node.tag().empty()) {
+        j["tag"] = node.tag();
+    }
     j["type"] = node.type_name();
     j["transform"] = node.transform();
 
@@ -113,6 +118,7 @@ using json = nlohmann::json;
     // the node so the type is already correct.
     const std::string name = j.value("name", std::string("Node"));
     node.set_name(name);
+    node.set_tag(j.value("tag", std::string{}));
 
     // Restore identity so that references to this node survive a save/load
     // cycle. Absent ids (hand-written or older documents) keep the id assigned

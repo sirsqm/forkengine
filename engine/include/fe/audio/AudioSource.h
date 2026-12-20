@@ -7,6 +7,7 @@
 #include "fe/resources/Resource.h"
 #include "fe/scene/Component.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 
@@ -81,6 +82,39 @@ public:
     // When true the clip restarts from the beginning after it ends. When false
     // it is a one-shot: it stops and is marked finished when it reaches the end.
     bool loop = false;
+
+    // The part of the clip a looping source repeats, in seconds from the clip's
+    // start. A music track with an intro can loop only its body, and a footstep
+    // can skip its attack transient. The defaults (both zero) are a zero-length
+    // region, which means "the whole clip", so an existing source loops exactly
+    // as before. An authored region is clamped to the clip, and a region whose
+    // end is not after its start falls back to the whole clip, so a bad value
+    // can never read out of bounds. Ignored while `loop` is false.
+    f32 loop_start = 0.0f;
+    f32 loop_end = 0.0f;
+
+    // Resolves the loop region to a frame range [start, end) for a sound of
+    // `frame_count` frames at `sample_rate`. Always writes a usable range: the
+    // whole clip when the authored region is empty or invalid, otherwise the
+    // requested range clamped to the clip. Takes the numbers rather than a clip
+    // so the streamed path resolves its region by the same rule.
+    void loop_region(u64 frame_count, u32 sample_rate, f64& out_start, f64& out_end) const noexcept {
+        out_start = 0.0;
+        out_end = static_cast<f64>(frame_count);
+        if (sample_rate == 0 || frame_count == 0) {
+            return;
+        }
+        const f64 length = static_cast<f64>(frame_count);
+        f64 start = static_cast<f64>(std::max(loop_start, 0.0f)) * static_cast<f64>(sample_rate);
+        f64 end = static_cast<f64>(std::max(loop_end, 0.0f)) * static_cast<f64>(sample_rate);
+        start = std::clamp(start, 0.0, length);
+        end = std::clamp(end, 0.0, length);
+        if (end <= start) {
+            return;
+        }
+        out_start = start;
+        out_end = end;
+    }
 
     // When true the voice starts as soon as the source is seen by the system
     // (a node added after play started begins on the next update). When false

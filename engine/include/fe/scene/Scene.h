@@ -75,6 +75,13 @@ public:
     [[nodiscard]] Node* find_node(const Uuid& id) const noexcept;
     [[nodiscard]] Node* find_node_by_name(std::string_view name) const noexcept;
 
+    // Every node whose tag equals `tag`, in scene order (depth-first
+    // pre-order). An empty tag matches nothing: untagged is the absence of a
+    // tag, not a tag every node shares. Like the scene traversal, an inactive
+    // node and its subtree are skipped, because a disabled enemy should not be
+    // returned by a query that drives updates.
+    [[nodiscard]] std::vector<Node*> find_nodes_by_tag(std::string_view tag) const;
+
     // Finds a component anywhere in the scene by its stable id, or nullptr.
     //
     // This is the counterpart of find_node() for the component identity added in

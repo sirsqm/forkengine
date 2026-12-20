@@ -476,6 +476,19 @@ f32 mix_voices(Voice* voices, usize voice_count, f32* output, u32 frames, u32 ou
             continue;
         }
 
+        // The frame range a looping voice repeats. A zero-length authored range
+        // (the default) means the whole clip, so an existing looping voice wraps
+        // exactly as it did. The range is clamped again here, not only in the
+        // AudioSystem, so a Voice built directly by a caller cannot read past the
+        // clip. A non-looping voice ignores the region and stops at the end.
+        const f64 clip_length = static_cast<f64>(clip_frames);
+        f64 loop_start = 0.0;
+        f64 loop_end = clip_length;
+        if (voice.loop && voice.loop_end > voice.loop_start) {
+            loop_start = std::clamp(voice.loop_start, 0.0, clip_length);
+            loop_end = std::clamp(voice.loop_end, loop_start, clip_length);
+        }
+
         // Clip frames consumed per output frame. The first factor is the
         // resampling ratio between the clip's rate and the output rate; the
         // second is the authored pitch. Combining them is what keeps a clip at
@@ -495,11 +508,14 @@ f32 mix_voices(Voice* voices, usize voice_count, f32* output, u32 frames, u32 ou
         // the loop would advance the envelope twice per output frame.
         u64 produced = 0;
         for (u32 f = 0; f < frames; ++f) {
-            if (voice.position >= static_cast<f64>(clip_frames)) {
+            if (voice.position >= loop_end) {
                 if (voice.loop) {
-                    // Wrap; fmod rather than a subtraction so a large step (a
-                    // long frame) still lands inside the clip.
-                    voice.position = std::fmod(voice.position, static_cast<f64>(clip_frames));
+                    // Wrap to the region's start; fmod rather than a subtraction
+                    // so a large step (a long frame) still lands inside it. The
+                    // remainder is taken past the end, so a step that overshoots
+                    // keeps its phase rather than restarting at the boundary.
+                    const f64 span = loop_end - loop_start;
+                    voice.position = span > 0.0 ? loop_start + std::fmod(voice.position - loop_end, span) : loop_start;
                 } else {
                     voice.finished = true;
                     break;

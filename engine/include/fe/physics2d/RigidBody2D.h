@@ -32,6 +32,15 @@ public:
     // Linear velocity in world units per second.
     Vec2 velocity{};
 
+    // The largest linear speed the solver lets this body reach, in world units
+    // per second. Zero (the default) disables the clamp, so a body authored
+    // before this field behaves exactly as it did. A positive value caps the
+    // velocity's magnitude after forces and impulses have been integrated while
+    // keeping its direction, which stops a stack of impulses or a bad script
+    // from flinging the body across the level in one step. Angular velocity is
+    // not affected.
+    f32 max_speed = 0.0f;
+
     // Angular velocity in radians per second, about the Z axis.
     f32 angular_velocity = 0.0f;
 

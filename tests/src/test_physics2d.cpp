@@ -3970,6 +3970,72 @@ TEST_CASE("a circle landing on a box reports a contact point on the top face") {
     CHECK(std::abs(std::abs(event.normal.y) - 1.0f) < 0.01f);
 }
 
+TEST_CASE("a 2D body launched past its speed limit ends the step at the limit") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics2d::RigidBody2D>();
+    body->affected_by_gravity = false;
+    body->velocity = Vec2{100.0f, 0.0f};
+    body->max_speed = 10.0f;
+
+    physics2d::Physics2DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->velocity.x == doctest::Approx(10.0f));
+    CHECK(body->velocity.y == doctest::Approx(0.0f));
+    CHECK(body->velocity.length() == doctest::Approx(10.0f));
+    // The position step used the clamped speed, so the body moved 10/60 units,
+    // not 100/60.
+    CHECK(node->transform().position.x == doctest::Approx(10.0f / 60.0f));
+}
+
+TEST_CASE("a 2D body below its speed limit is untouched and keeps its direction") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics2d::RigidBody2D>();
+    body->affected_by_gravity = false;
+    body->velocity = Vec2{3.0f, 4.0f}; // speed 5
+    body->max_speed = 10.0f;
+
+    physics2d::Physics2DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->velocity.x == doctest::Approx(3.0f));
+    CHECK(body->velocity.y == doctest::Approx(4.0f));
+}
+
+TEST_CASE("a 2D speed limit preserves direction and a zero limit disables the clamp") {
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics2d::RigidBody2D>();
+        body->affected_by_gravity = false;
+        body->velocity = Vec2{30.0f, 40.0f}; // speed 50, direction (0.6, 0.8)
+        body->max_speed = 5.0f;
+
+        physics2d::Physics2DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->velocity.x == doctest::Approx(3.0f));
+        CHECK(body->velocity.y == doctest::Approx(4.0f));
+    }
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics2d::RigidBody2D>();
+        body->affected_by_gravity = false;
+        body->velocity = Vec2{30.0f, 40.0f};
+        // max_speed keeps its default of zero, which means "no limit".
+        CHECK(body->max_speed == doctest::Approx(0.0f));
+
+        physics2d::Physics2DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->velocity.x == doctest::Approx(30.0f));
+        CHECK(body->velocity.y == doctest::Approx(40.0f));
+    }
+}
+
 TEST_CASE("a box landing off-centre on a wide floor reports the point where it landed") {
     Scene scene;
     add_floor(scene, 20.0f); // wide: spans x in [-20, 20], top face at y = 0

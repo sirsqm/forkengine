@@ -50,6 +50,16 @@ public:
     bool flip_x = false;
     bool flip_y = false;
 
+    // Nine-slice border insets, in texels: (left, bottom, right, top). A panel
+    // that grows by scaling its quad would stretch its border and outline with
+    // it; with a border set, extraction emits nine quads instead, so the four
+    // corners keep their authored texel size while the edges and centre stretch
+    // between them. Zero on every axis (the default) leaves the single stretched
+    // quad exactly as before. The insets are measured in the texture, not the sprite's
+    // world size, so scaling the sprite changes the middle and leaves the
+    // corners at their source pixel size.
+    Vec4 nine_slice_border{0.0f, 0.0f, 0.0f, 0.0f};
+
     // Render order within the 2D pass. Higher values draw on top.
     i32 layer = 0;
 

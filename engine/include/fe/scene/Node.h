@@ -50,6 +50,13 @@ public:
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
     void set_name(std::string name) { name_ = std::move(name); }
 
+    // An optional gameplay tag, separate from the display name. A name is what
+    // the editor shows and need not be unique; a tag is what a gameplay query
+    // matches ("enemy", "pickup"), and an empty tag means untagged. See
+    // Scene::find_nodes_by_tag().
+    [[nodiscard]] const std::string& tag() const noexcept { return tag_; }
+    void set_tag(std::string tag) { tag_ = std::move(tag); }
+
     // The registered type name used by the serializer ("Node", "Sprite2D", ...).
     [[nodiscard]] virtual const char* type_name() const noexcept { return "Node"; }
 
@@ -216,6 +223,7 @@ private:
 
     Uuid id_;
     std::string name_;
+    std::string tag_;
     Transform transform_{};
     bool active_ = true;
     Node* parent_ = nullptr;

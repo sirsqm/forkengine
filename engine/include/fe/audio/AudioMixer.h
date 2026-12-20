@@ -50,6 +50,13 @@ struct Voice {
     bool loop = false;
     bool playing = true;
 
+    // The frame range a looping voice repeats, [start, end). The AudioSystem
+    // fills these from the source's authored region, already clamped to the
+    // clip. A zero-length range (end <= start, the default) means the whole
+    // clip, which is what a looping voice did before regions existed.
+    f64 loop_start = 0.0;
+    f64 loop_end = 0.0;
+
     // Set by the mixer when a non-looping voice passes the end of its clip. A
     // finished voice contributes nothing on later calls.
     bool finished = false;

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string_view>
 
 namespace fe::render {
@@ -54,19 +55,22 @@ void expand_to_world_aabb(const Vec3& local_min, const Vec3& local_max, const Ma
     }
 }
 
-// One sprite's resolved instance, or a reason to skip it. Both the serial and
-// the parallel walk use this, so the two cannot diverge on which nodes count or
-// on what a node resolves to.
-[[nodiscard]] bool resolve_sprite(const Node& node, SpriteInstance& out) {
+// Fills up to `capacity` entries of `out` with the instances one sprite node
+// resolves to, returning how many were written. A plain sprite is one quad; a
+// sprite with a nine-slice border is nine (four corners, four edges, a centre),
+// so callers must allow for both. Returns zero when the node has no drawable
+// sprite. Both the serial and the parallel walk use this, so the two cannot
+// diverge on which nodes count or on what a node resolves to.
+[[nodiscard]] usize resolve_sprite(const Node& node, SpriteInstance* out, usize capacity) noexcept {
     const auto* sprite = node.get_component<Sprite2D>();
-    if (sprite == nullptr || !sprite->has_texture()) {
+    if (sprite == nullptr || !sprite->has_texture() || capacity == 0) {
         // An untextured sprite is an authoring state, not content; skip it,
         // matching the pre-seam renderer.
-        return false;
+        return 0;
     }
     const auto* texture = dynamic_cast<const Texture2D*>(sprite->texture.get());
     if (texture == nullptr) {
-        return false;
+        return 0;
     }
 
     // Resolve the draw size: explicit size, else the texture size.
@@ -75,28 +79,87 @@ void expand_to_world_aabb(const Vec3& local_min, const Vec3& local_max, const Ma
         size = Vec2{static_cast<f32>(texture->width()), static_cast<f32>(texture->height())};
     }
 
-    out = SpriteInstance{};
-    out.texture = &texture->texture();
-    out.sprite = sprite;
+    SpriteInstance base{};
+    base.texture = &texture->texture();
+    base.sprite = sprite;
     // The quad is centred on the instance's world origin, so the pivot lands on
     // the node's origin when the quad's centre is moved by (0.5 - pivot) * size.
     // The default pivot (0.5, 0.5) leaves the world matrix untouched.
-    out.world = node.world_matrix() *
-                Mat4::translation(Vec3{(0.5f - sprite->pivot.x) * size.x, (0.5f - sprite->pivot.y) * size.y, 0.0f});
-    out.size = size;
+    base.world = node.world_matrix() *
+                 Mat4::translation(Vec3{(0.5f - sprite->pivot.x) * size.x, (0.5f - sprite->pivot.y) * size.y, 0.0f});
+    base.size = size;
     // A flipped sprite samples the same sub-rectangle mirrored about its centre:
     // swapping the U endpoints mirrors horizontally, the V endpoints vertically,
     // and both mirrors both. The quad is untouched, so only the sampling changes.
-    out.uv = sprite->uv;
+    base.uv = sprite->uv;
     if (sprite->flip_x) {
-        std::swap(out.uv.x, out.uv.z);
+        std::swap(base.uv.x, base.uv.z);
     }
     if (sprite->flip_y) {
-        std::swap(out.uv.y, out.uv.w);
+        std::swap(base.uv.y, base.uv.w);
     }
-    out.color = sprite->color;
-    out.layer = sprite->layer;
-    return true;
+    base.color = sprite->color;
+    base.layer = sprite->layer;
+
+    const f32 left = std::max(sprite->nine_slice_border.x, 0.0f);
+    const f32 bottom = std::max(sprite->nine_slice_border.y, 0.0f);
+    const f32 right = std::max(sprite->nine_slice_border.z, 0.0f);
+    const f32 top = std::max(sprite->nine_slice_border.w, 0.0f);
+    const bool bordered = (left > 0.0f || bottom > 0.0f || right > 0.0f || top > 0.0f) && size.x > 0.0f &&
+                          size.y > 0.0f && texture->width() > 0 && texture->height() > 0;
+    if (!bordered) {
+        out[0] = base;
+        return 1;
+    }
+
+    const f32 tex_w = static_cast<f32>(texture->width());
+    const f32 tex_h = static_cast<f32>(texture->height());
+
+    // World-space edges, ascending. Clamping keeps a middle piece from
+    // inverting when the quad is smaller than its border; the corner then takes
+    // what fits. At a normal size the corners keep their authored texel size.
+    std::array<f32, 4> xs{-size.x * 0.5f, -size.x * 0.5f + left, size.x * 0.5f - right, size.x * 0.5f};
+    xs[1] = std::min(xs[1], xs[3]);
+    xs[2] = std::max(xs[2], xs[1]);
+    std::array<f32, 4> ys{-size.y * 0.5f, -size.y * 0.5f + bottom, size.y * 0.5f - top, size.y * 0.5f};
+    ys[1] = std::min(ys[1], ys[3]);
+    ys[2] = std::max(ys[2], ys[1]);
+
+    // UV edges follow the (possibly flipped) authored rect, interpolated from
+    // its first endpoint, so a flipped sprite mirrors its borders too. The
+    // border is in texture texels, so the fraction is taken over the rect's own
+    // texel span rather than the whole texture: a sprite sampling an atlas cell
+    // must slice that cell, not the sheet.
+    const auto u_at = [&](f32 fraction) { return base.uv.x + (base.uv.z - base.uv.x) * fraction; };
+    const auto v_at = [&](f32 fraction) { return base.uv.y + (base.uv.w - base.uv.y) * fraction; };
+    const f32 u_span = std::abs(base.uv.z - base.uv.x) * tex_w;
+    const f32 v_span = std::abs(base.uv.w - base.uv.y) * tex_h;
+    const auto u_fraction = [u_span](f32 texels) {
+        return u_span > 0.0f ? std::clamp(texels / u_span, 0.0f, 1.0f) : 0.0f;
+    };
+    const auto v_fraction = [v_span](f32 texels) {
+        return v_span > 0.0f ? std::clamp(texels / v_span, 0.0f, 1.0f) : 0.0f;
+    };
+    const std::array<f32, 4> us{u_at(0.0f), u_at(u_fraction(left)), u_at(1.0f - u_fraction(right)), u_at(1.0f)};
+    // v runs top to bottom in the texture while world y runs bottom to top, so
+    // this array is indexed from the bottom edge and its values descend.
+    const std::array<f32, 4> vs{v_at(1.0f), v_at(1.0f - v_fraction(bottom)), v_at(v_fraction(top)), v_at(0.0f)};
+
+    usize written = 0;
+    for (usize row = 0; row < 3; ++row) {
+        for (usize column = 0; column < 3; ++column) {
+            if (written == capacity) {
+                return written;
+            }
+            SpriteInstance& piece = out[written++];
+            piece = base;
+            piece.size = Vec2{xs[column + 1] - xs[column], ys[row + 1] - ys[row]};
+            const Vec2 centre{(xs[column] + xs[column + 1]) * 0.5f, (ys[row] + ys[row + 1]) * 0.5f};
+            piece.world = base.world * Mat4::translation(Vec3{centre.x, centre.y, 0.0f});
+            piece.uv = Vec4{us[column], vs[row + 1], us[column + 1], vs[row]};
+        }
+    }
+    return written;
 }
 
 // Flattens the scene into node pointers in pre-order. The parallel walks index
@@ -137,6 +200,15 @@ void flatten_nodes(const Scene& scene, std::vector<const Node*>& out) {
     // frame the playback clock has reached. A map with no animation resolves to
     // the authored index unchanged.
     out.uv = map.tile_uv(map.animated_tile(tile));
+    // A flipped cell mirrors its sub-rectangle on the requested axis, exactly
+    // as Sprite2D's flip flags do. An unflipped cell keeps the UVs it had.
+    const u8 flags = map.flip_at(x, y);
+    if ((flags & Tilemap::kFlipHorizontal) != 0) {
+        std::swap(out.uv.x, out.uv.z);
+    }
+    if ((flags & Tilemap::kFlipVertical) != 0) {
+        std::swap(out.uv.y, out.uv.w);
+    }
     out.color = map.color;
     out.layer = map.layer;
     return true;
@@ -363,10 +435,9 @@ void extract_sprites(const Scene& scene, std::vector<SpriteInstance>& out, JobSy
 
     if (jobs == nullptr || !jobs->is_threaded() || scene.node_count() < kParallelExtractThreshold) {
         scene.for_each_node([&](Node& node) {
-            SpriteInstance instance;
-            if (resolve_sprite(node, instance)) {
-                out.push_back(instance);
-            }
+            SpriteInstance pieces[9];
+            const usize count = resolve_sprite(node, pieces, 9);
+            out.insert(out.end(), pieces, pieces + count);
         });
         return;
     }
@@ -386,10 +457,9 @@ void extract_sprites(const Scene& scene, std::vector<SpriteInstance>& out, JobSy
         const usize hi = n * (c + 1) / chunks;
         auto& local = parts[c];
         for (usize i = lo; i < hi; ++i) {
-            SpriteInstance instance;
-            if (resolve_sprite(*flat[i], instance)) {
-                local.push_back(instance);
-            }
+            SpriteInstance pieces[9];
+            const usize count = resolve_sprite(*flat[i], pieces, 9);
+            local.insert(local.end(), pieces, pieces + count);
         }
     });
     concatenate(out, parts, chunks);
@@ -525,6 +595,14 @@ usize sprite_instance_bound(const Scene& scene) {
     // never be short, and the caller sizes the arena from it.
     usize bound = scene.node_count();
     scene.for_each_node([&](Node& node) {
+        // A nine-slice sprite emits eight more quads than the one the node
+        // already accounted for, so add the extra rather than counting nine per
+        // node (most nodes carry no sprite).
+        const auto* sprite = node.get_component<Sprite2D>();
+        if (sprite != nullptr && (sprite->nine_slice_border.x > 0.0f || sprite->nine_slice_border.y > 0.0f ||
+                                  sprite->nine_slice_border.z > 0.0f || sprite->nine_slice_border.w > 0.0f)) {
+            bound += 8;
+        }
         const auto* map = node.get_component<Tilemap>();
         if (map != nullptr) {
             bound += static_cast<usize>(map->width) * map->height;
@@ -552,9 +630,7 @@ usize extract_sprites_into(FrameArena& arena, const Scene& scene, std::span<Spri
             if (written == out.size()) {
                 return;
             }
-            if (resolve_sprite(node, out[written])) {
-                ++written;
-            }
+            written += resolve_sprite(node, out.data() + written, out.size() - written);
         });
         return written;
     }
@@ -578,8 +654,8 @@ usize extract_sprites_into(FrameArena& arena, const Scene& scene, std::span<Spri
         // needs no scratch and still respects the output bound.
         usize written = 0;
         scene.for_each_node([&](Node& node) {
-            if (written < out.size() && resolve_sprite(node, out[written])) {
-                ++written;
+            if (written < out.size()) {
+                written += resolve_sprite(node, out.data() + written, out.size() - written);
             }
         });
         return written;
@@ -599,11 +675,9 @@ usize extract_sprites_into(FrameArena& arena, const Scene& scene, std::span<Spri
         const usize lo = n * c / chunks;
         const usize hi = n * (c + 1) / chunks;
         usize count = 0;
-        SpriteInstance scratch;
+        SpriteInstance scratch[9];
         for (usize i = lo; i < hi; ++i) {
-            if (resolve_sprite(*flat[i], scratch)) {
-                ++count;
-            }
+            count += resolve_sprite(*flat[i], scratch, 9);
         }
         counts[c] = count;
     });
@@ -624,9 +698,7 @@ usize extract_sprites_into(FrameArena& arena, const Scene& scene, std::span<Spri
             if (write == out.size()) {
                 break;
             }
-            if (resolve_sprite(*flat[i], out[write])) {
-                ++write;
-            }
+            write += resolve_sprite(*flat[i], out.data() + write, out.size() - write);
         }
     });
 

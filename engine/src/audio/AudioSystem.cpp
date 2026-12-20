@@ -227,6 +227,15 @@ void AudioSystem::update(const FrameContext& context, Scene& scene) {
         entry.voice.gain = source->gain;
         entry.voice.pitch = source->pitch;
         entry.voice.loop = source->loop;
+        // The authored loop region, resolved against the clip's own length. The
+        // default region (both zero) resolves to the whole clip, so the mixer
+        // sees the same range a looping voice had before regions existed.
+        if (clip != nullptr) {
+            source->loop_region(clip->frame_count(), clip->sample_rate(), entry.voice.loop_start, entry.voice.loop_end);
+        } else {
+            entry.voice.loop_start = 0.0;
+            entry.voice.loop_end = 0.0;
+        }
         entry.voice.spatial = source->spatial;
         entry.voice.min_distance = source->min_distance;
         entry.voice.max_distance = source->max_distance;
@@ -365,13 +374,34 @@ void AudioSystem::update(const FrameContext& context, Scene& scene) {
             const AudioFormat stream_format = entry.stream->format();
             const f64 ratio = static_cast<f64>(stream_format.sample_rate) / static_cast<f64>(sample_rate());
             const u64 wanted = static_cast<u64>(static_cast<f64>(frames) * ratio) + 2u;
-            const u32 request = static_cast<u32>(std::min<u64>(wanted, stream_block_frames_));
+            u64 request = std::min<u64>(wanted, stream_block_frames_);
+
+            // A looping stream repeats its region, so a read never runs past the
+            // region's end: it is shortened to the frames that remain, and the
+            // cursor wraps to the region's start when none do. A non-looping
+            // stream ignores the region, exactly as the clip path does.
+            f64 region_start = 0.0;
+            f64 region_end = static_cast<f64>(entry.stream->frame_count());
+            u64 region_start_frame = 0;
+            u64 region_end_frame = entry.stream->frame_count();
+            if (entry.voice.loop && entry.source != nullptr) {
+                entry.source->loop_region(entry.stream->frame_count(), stream_format.sample_rate, region_start,
+                                          region_end);
+                region_start_frame = static_cast<u64>(region_start);
+                region_end_frame = static_cast<u64>(region_end);
+                const u64 cursor = entry.stream->position();
+                if (cursor >= region_end_frame) {
+                    static_cast<void>(entry.stream->seek(region_start_frame));
+                    continue;
+                }
+                request = std::min<u64>(request, region_end_frame - cursor);
+            }
 
             entry.stream_window.clear();
-            const u32 got = entry.stream->read(request, entry.stream_window);
+            const u32 got = entry.stream->read(static_cast<u32>(request), entry.stream_window);
             if (got == 0) {
                 if (entry.voice.loop) {
-                    static_cast<void>(entry.stream->seek(0));
+                    static_cast<void>(entry.stream->seek(region_start_frame));
                     continue;
                 }
                 entry.voice.finished = true;
