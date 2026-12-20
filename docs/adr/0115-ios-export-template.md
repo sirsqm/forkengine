@@ -89,14 +89,14 @@ rather than recorded and ignored.
   one the export writes, the pack travels in the Resources, the plist carries the
   keys iOS requires, the bundle id is derived and valid, and a name with XML
   characters is escaped. None of it invokes CMake or Xcode.
-- **The iOS runtime is not written.** The app bundle this project builds is
-  configured with the iOS toolchain, and that toolchain selects the mobile
-  backend, which `engine/CMakeLists.txt` refuses with a clear message until the
-  backend exists ([ADR-0114](0114-ios-window-backend.md)). So the project is
-  correct and the export is complete, but the app does not run yet. This is the
-  same position Android was in after ADR-0113: the template is the seam the
-  backend is built into, and the "installs and launches" half waits on the
-  backend.
+- **The iOS runtime is written.** `IosWindow` supplies the EAGL surface, UIKit
+  lifecycle, and touch handling, and the player supplies `UIApplicationMain`
+  ([ADR-0114](0114-ios-window-backend.md)), so the generated project compiles
+  against a real backend instead of stopping at the mobile-backend check. It
+  also carries `FE_PLATFORM_IOS` on the runtime target, which is a sibling of
+  the engine subdirectory and would otherwise miss the directory-scoped macro.
+  The remaining step is a macOS host: configure the project with
+  `cmake/toolchains/ios.cmake`, sign it, and launch the bundle.
 - Nothing about a desktop, web, or Android export changes: the new target is
   reached only by `--target ios`, and the shared code paths are guarded on the
   new `project_target` flag exactly as Android's were.

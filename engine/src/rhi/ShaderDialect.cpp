@@ -8,7 +8,9 @@
 namespace fe::rhi {
 
 ShaderDialect default_shader_dialect() noexcept {
-#if defined(FE_PLATFORM_WEB)
+#if defined(FE_PLATFORM_WEB) || defined(FE_PLATFORM_ANDROID) || defined(FE_PLATFORM_IOS)
+    // WebGL2, Android's GLES3, and iOS's EAGL GLES3 context all speak GLSL ES
+    // 3.00. The translation seam is the same one the web target uses.
     return ShaderDialect::Es;
 #else
     return ShaderDialect::DesktopCore;

@@ -71,6 +71,16 @@
 #include <emscripten.h>
 #endif
 
+#if defined(FE_PLATFORM_ANDROID)
+#include <android/asset_manager.h>
+#include <android_native_app_glue.h>
+#endif
+
+#if defined(FE_PLATFORM_IOS)
+#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
+#endif
+
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -82,6 +92,44 @@
 #include <vector>
 
 namespace {
+
+#if defined(FE_PLATFORM_ANDROID)
+// The native activity the glue handed to android_main. The Android backend owns
+// its event queue, but the player needs the same activity to read the pack and
+// manifest from the APK's assets, where Gradle put them.
+android_app* g_android_app = nullptr;
+
+[[nodiscard]] fe::Result<std::vector<fe::u8>> read_android_asset(std::string_view name) {
+    if (g_android_app == nullptr || g_android_app->activity == nullptr) {
+        return fe::Error("android player: no native activity to read assets from");
+    }
+    AAssetManager* manager = g_android_app->activity->assetManager;
+    AAsset* asset = AAssetManager_open(manager, std::string(name).c_str(), AASSET_MODE_BUFFER);
+    if (asset == nullptr) {
+        return fe::Error("android player: asset '" + std::string(name) + "' is not in the APK");
+    }
+    const off_t length = AAsset_getLength(asset);
+    if (length < 0) {
+        AAsset_close(asset);
+        return fe::Error("android player: could not size asset '" + std::string(name) + "'");
+    }
+    std::vector<fe::u8> bytes(static_cast<std::size_t>(length));
+    const int read = AAsset_read(asset, bytes.data(), bytes.size());
+    AAsset_close(asset);
+    if (read < 0 || static_cast<std::size_t>(read) != bytes.size()) {
+        return fe::Error("android player: short read of asset '" + std::string(name) + "'");
+    }
+    return bytes;
+}
+
+[[nodiscard]] fe::Result<std::string> read_android_asset_text(std::string_view name) {
+    auto bytes = read_android_asset(name);
+    if (!bytes) {
+        return bytes.error();
+    }
+    return std::string(reinterpret_cast<const char*>(bytes.value().data()), bytes.value().size());
+}
+#endif
 
 // Everything the run needs to find its content, resolved from the command line.
 struct Options {
@@ -162,6 +210,28 @@ struct Options {
 // directory (or a path with no extension) is taken to be the export directory,
 // and the manifest's fixed file name is looked for inside it.
 [[nodiscard]] fe::Error load_export(const std::string& path, Options& out) {
+#if defined(FE_PLATFORM_ANDROID)
+    // An Android build has no export directory to point at: the manifest and the
+    // pack are APK assets. An empty path (or the conventional "assets") reads the
+    // manifest from the asset manager, and the pack name inside it is an asset
+    // name rather than a filesystem path.
+    if (path.empty() || path == "assets") {
+        auto text = read_android_asset_text(fe::pack::ExportManifest::kDefaultFileName);
+        if (!text) {
+            return text.error();
+        }
+        fe::pack::ExportManifest manifest;
+        if (fe::Error error = fe::pack::ExportManifest::from_json(text.value(), manifest); error) {
+            return error;
+        }
+        out.pack = manifest.pack;
+        out.scene = manifest.scene;
+        out.name = manifest.name;
+        out.engine_version = manifest.engine_version;
+        out.bindings = manifest.bindings;
+        return fe::Error::none();
+    }
+#endif
     std::string file = path;
     if (fe::fs::extension(path).empty()) {
         file = fe::fs::join(path, fe::pack::ExportManifest::kDefaultFileName);
@@ -653,6 +723,24 @@ private:
     // so everything after it -- the loaders, the scene reader, the script
     // bindings -- is identical on both platforms and never asks which it is.
     [[nodiscard]] fe::Error mount_pack() {
+#if defined(FE_PLATFORM_ANDROID)
+        // The pack is an APK asset, not a file the filesystem can open. Read it
+        // whole and wrap the parsed pack; the loader contract above the source is
+        // identical to the desktop and web paths.
+        auto bytes = read_android_asset(options_.pack);
+        if (!bytes) {
+            return bytes.error();
+        }
+        auto pack = fe::pack::PackFile::parse(bytes.value().data(), bytes.value().size());
+        if (!pack) {
+            return pack.error();
+        }
+        auto source = std::make_shared<fe::pack::PackSource>(std::move(pack.value()));
+        engine().resources().mount(source);
+        FE_LOG_INFO("fork_player: mounted '%s' from APK assets (%llu entries)", options_.pack.c_str(),
+                    static_cast<unsigned long long>(source->pack().entry_count()));
+        return fe::Error::none();
+#else
 #if defined(FE_PLATFORM_WEB)
         // The shell passes the manifest's pack path, which is relative to the
         // page, so an empty base URL lets the browser resolve it against the
@@ -668,6 +756,7 @@ private:
         FE_LOG_INFO("fork_player: mounted '%s' (%llu entries)", options_.pack.c_str(),
                     static_cast<unsigned long long>(source.value()->pack().entry_count()));
         return fe::Error::none();
+#endif
     }
 
     // Whether the loaded scene contains a component of `T`. Walking the scene
@@ -741,7 +830,7 @@ private:
 #endif
 };
 
-void print_usage() {
+[[maybe_unused]] void print_usage() {
     std::puts("usage: fork_player --export DIR [--frames N] [--headless N]\n"
               "       fork_player --pack FILE --scene KEY [--module PATH ...] [--frames N] [--headless N]\n"
               "\n"
@@ -775,7 +864,7 @@ void print_usage() {
               "  --quiet         log warnings and above only");
 }
 
-[[nodiscard]] bool parse_options(int argc, char** argv, Options& out) {
+[[nodiscard, maybe_unused]] bool parse_options(int argc, char** argv, Options& out) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         const bool has_value = i + 1 < argc;
@@ -985,6 +1074,167 @@ int main(int argc, char** argv) {
     // the run is done; the callback above cancels it.
     emscripten_set_main_loop_arg(web_frame, nullptr, 0, 0);
     return 0;
+}
+
+#elif defined(FE_PLATFORM_IOS)
+
+namespace {
+
+// The player and its options live for the app's lifetime. The delegate creates
+// the player in didFinishLaunching and the display link drives step_frame().
+std::unique_ptr<PlayerApp> g_ios_app;
+Options g_ios_options;
+
+} // namespace
+
+@interface ForkEngineAppDelegate : UIResponder <UIApplicationDelegate>
+@property(nonatomic, retain) UIWindow* window;
+@property(nonatomic, retain) CADisplayLink* displayLink;
+@end
+
+@implementation ForkEngineAppDelegate
+
+- (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)launchOptions {
+    (void)application;
+    (void)launchOptions;
+
+    UIWindow* window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+    UIViewController* controller = [[UIViewController alloc] init];
+    UIView* root = [[UIView alloc] initWithFrame:window.bounds];
+    root.backgroundColor = [UIColor blackColor];
+    controller.view = root;
+    [root release];
+    window.rootViewController = controller;
+    [controller release];
+    self.window = window;
+    [window release];
+    [self.window makeKeyAndVisible];
+
+    // An exported app has no command line, so a run that named no pack reads
+    // the manifest the export copied into the bundle's Resources.
+    if (g_ios_options.pack.empty() || g_ios_options.scene.empty()) {
+        NSString* resources = [[NSBundle mainBundle] resourcePath];
+        if (fe::Error error = load_export(std::string([resources UTF8String]), g_ios_options); error) {
+            std::fprintf(stderr, "fork_player: %s\n", error.message().c_str());
+            return NO;
+        }
+    }
+
+    fe::Engine::Config config = make_config(g_ios_options);
+    // The window's rootViewController owns the root view; the backend adds its
+    // CAEAGLLayer view as a subview of it.
+    config.window.platform_handle = (void*)self.window.rootViewController.view;
+
+    g_ios_app = std::make_unique<PlayerApp>(config, std::move(g_ios_options));
+    if (fe::Error error = g_ios_app->initialize(); error) {
+        std::fprintf(stderr, "fork_player: %s\n", error.message().c_str());
+        g_ios_app.reset();
+        return NO;
+    }
+
+    self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(stepFrame:)];
+    [self.displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    return YES;
+}
+
+- (void)stepFrame:(CADisplayLink*)link {
+    (void)link;
+    if (g_ios_app == nullptr || !g_ios_app->step_frame()) {
+        [self.displayLink invalidate];
+        self.displayLink = nil;
+        if (g_ios_app != nullptr) {
+            g_ios_app->shutdown();
+            g_ios_app.reset();
+        }
+    }
+}
+
+- (void)applicationWillResignActive:(UIApplication*)application {
+    (void)application;
+    if (g_ios_app != nullptr) {
+        g_ios_app->engine().window().set_suspended(true);
+    }
+}
+
+- (void)applicationDidBecomeActive:(UIApplication*)application {
+    (void)application;
+    if (g_ios_app != nullptr) {
+        g_ios_app->engine().window().set_suspended(false);
+    }
+}
+
+- (void)applicationWillTerminate:(UIApplication*)application {
+    (void)application;
+    if (g_ios_app != nullptr) {
+        g_ios_app->shutdown();
+        g_ios_app.reset();
+    }
+}
+
+@end
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        if (!parse_options(argc, argv, g_ios_options)) {
+            print_usage();
+            return 2;
+        }
+        fe::log::set_min_level(g_ios_options.verbose ? fe::LogLevel::Debug
+                                                     : (g_ios_options.quiet ? fe::LogLevel::Warn : fe::LogLevel::Info));
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass([ForkEngineAppDelegate class]));
+    }
+}
+
+#elif defined(FE_PLATFORM_ANDROID)
+
+extern "C" void android_main(struct android_app* app) {
+    g_android_app = app;
+
+    // The glue delivers APP_CMD_INIT_WINDOW on the first poll; the EGL surface
+    // cannot exist before that, so wait for it before creating the engine.
+    while (app->window == nullptr && app->destroyRequested == 0) {
+        int events = 0;
+        android_poll_source* source = nullptr;
+        const int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
+        if (result == ALOOPER_POLL_ERROR) {
+            break;
+        }
+        if (source != nullptr) {
+            source->process(app, source);
+        }
+    }
+    if (app->destroyRequested != 0) {
+        g_android_app = nullptr;
+        return;
+    }
+
+    Options options;
+    if (fe::Error error = load_export("", options); error) {
+        std::fprintf(stderr, "fork_player: %s\n", error.message().c_str());
+        ANativeActivity_finish(app->activity);
+        g_android_app = nullptr;
+        return;
+    }
+    fe::log::set_min_level(fe::LogLevel::Info);
+
+    fe::Engine::Config config = make_config(options);
+    config.window.platform_handle = app;
+
+    PlayerApp player(config, std::move(options));
+    if (fe::Error error = player.initialize(); error) {
+        std::fprintf(stderr, "fork_player: %s\n", error.message().c_str());
+        ANativeActivity_finish(app->activity);
+        g_android_app = nullptr;
+        return;
+    }
+
+    while (app->destroyRequested == 0 && !player.engine().window().should_close()) {
+        if (!player.step_frame()) {
+            break;
+        }
+    }
+    player.shutdown();
+    g_android_app = nullptr;
 }
 
 #else // desktop

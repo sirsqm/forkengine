@@ -75,6 +75,7 @@ Error Application::initialize() {
     }
 
     frames_stepped_ = 0;
+    host_suspended_ = false;
     initialized_ = true;
     return Error::none();
 }
@@ -121,6 +122,19 @@ bool Application::step_frame() {
     // events into that fresh state.
     engine_.window().input().begin_frame();
     engine_.window().poll_events();
+
+    // A mobile backend records suspend/resume as the OS delivers it, which is
+    // during poll_events(). Combine that with a host-driven transition (a test,
+    // or a platform whose lifecycle arrives outside the event queue) and forward
+    // the result before the update/render branch below: a suspend skips this
+    // frame's simulation and draw, and a resume rebaselines the clock so the
+    // background span is not charged to one step. A desktop or web window never
+    // reports suspended, so this is a no-op there.
+    if (host_suspended_ || engine_.window().suspended()) {
+        engine_.notify_suspend();
+    } else {
+        engine_.notify_resume();
+    }
 
     // Evaluate the gameplay actions from that snapshot, before any hook or system
     // reads them, so both the subclass's on_update() and its systems see the same
@@ -208,10 +222,12 @@ bool Application::step_frame() {
 }
 
 void Application::notify_suspend() noexcept {
+    host_suspended_ = true;
     engine_.notify_suspend();
 }
 
 void Application::notify_resume() noexcept {
+    host_suspended_ = false;
     engine_.notify_resume();
 }
 

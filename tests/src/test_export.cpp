@@ -576,6 +576,21 @@ TEST_CASE("writing the android project produces a Gradle tree and its assets dir
     REQUIRE(jni);
     CHECK(jni.value().find("/opt/forkengine") != std::string::npos);
     CHECK(jni.value().find("/opt/forkengine/tools/player/src/main.cpp") != std::string::npos);
+    // The native activity glue supplies ANativeActivity_onCreate and calls
+    // android_main; it must be compiled into the runtime, and the runtime must
+    // carry the Android platform macro even though it is a sibling of the engine
+    // subdirectory that defines it.
+    CHECK(jni.value().find("android_native_app_glue.c") != std::string::npos);
+    CHECK(jni.value().find("FE_PLATFORM_ANDROID=1") != std::string::npos);
+    CHECK(jni.value().find("find_library(FE_EGL_LIB EGL)") != std::string::npos);
+    CHECK(jni.value().find("find_library(FE_GLES_LIB GLESv3)") != std::string::npos);
+    CHECK(jni.value().find("cmake_minimum_required(VERSION 3.24)") != std::string::npos);
+    // An XML comment may not contain "--"; a generated comment that spells the
+    // command line verbatim makes the manifest unparseable and fails only when
+    // Gradle runs.
+    auto manifest_text = fs::read_text_file(fs::join(dir.str(), AndroidExportNames::kAndroidManifest));
+    REQUIRE(manifest_text);
+    CHECK(manifest_text.value().find("--target") == std::string::npos);
 }
 
 // The iOS export template: the CMake/Xcode project an app-bundle build is. The
@@ -600,8 +615,16 @@ TEST_CASE("the ios project builds the runtime as an app bundle carrying the pack
     const std::string cmake = ios_project_cmake_lists(manifest, options);
     // The runtime is built as an app bundle, which is what makes CMake produce a
     // .app rather than a bare executable under the iOS toolchain.
+    CHECK(cmake.find("cmake_minimum_required(VERSION 3.24)") != std::string::npos);
     CHECK(cmake.find("add_executable(fork_player MACOSX_BUNDLE") != std::string::npos);
-    CHECK(cmake.find("target_link_libraries(fork_player PRIVATE FE::engine)") != std::string::npos);
+    CHECK(cmake.find("target_link_libraries(fork_player PRIVATE FE::engine") != std::string::npos);
+    // The entry point is UIApplicationMain, so the player is Objective-C++ and
+    // links the frameworks that own the app, the layer, and the run loop.
+    CHECK(cmake.find("LANGUAGES C CXX OBJCXX") != std::string::npos);
+    CHECK(cmake.find("PROPERTIES LANGUAGE OBJCXX") != std::string::npos);
+    CHECK(cmake.find("-framework UIKit") != std::string::npos);
+    CHECK(cmake.find("-framework QuartzCore") != std::string::npos);
+    CHECK(cmake.find("FE_PLATFORM_IOS=1") != std::string::npos);
     // The engine is built from source for the target, not copied.
     CHECK(cmake.find("add_subdirectory(\"/opt/forkengine\"") != std::string::npos);
     // A game ships a runtime, not an editor or a test suite.
@@ -652,6 +675,9 @@ TEST_CASE("the ios Info.plist carries the keys iOS requires to launch") {
     CHECK(plist.find("<?xml version=\"1.0\" encoding=\"UTF-8\"?>") != std::string::npos);
     CHECK(plist.find("<!DOCTYPE plist") != std::string::npos);
     CHECK(plist.find("</plist>") != std::string::npos);
+    // An XML comment may not contain "--"; a generated comment that spells the
+    // command line verbatim makes the plist unparseable.
+    CHECK(plist.find("--target") == std::string::npos);
 }
 
 TEST_CASE("the ios bundle id is derived, valid, and lowercase") {

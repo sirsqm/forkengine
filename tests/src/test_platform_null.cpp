@@ -212,7 +212,38 @@ TEST_CASE("the default window backend is the real one") {
     // A plain-data check: a WindowDesc{} must still mean "make me a real window",
     // so existing callers are unaffected by the null backend's arrival.
     CHECK(WindowDesc{}.backend == WindowBackend::GLFW);
+    CHECK(WindowDesc{}.platform_handle == nullptr);
 }
+
+TEST_CASE("a backend with no lifecycle reports no suspension") {
+    struct PlainWindow final : Window {
+        PlainWindow() : Window("plain") {}
+    };
+
+    PlainWindow window;
+    CHECK_FALSE(window.suspended());
+    CHECK(window.default_framebuffer() == 0);
+
+    // A host-driven suspend is a no-op on a backend that does not implement it,
+    // so a caller cannot make a desktop window pause itself by accident.
+    window.set_suspended(true);
+    CHECK_FALSE(window.suspended());
+}
+
+#if defined(FE_PLATFORM_DESKTOP)
+TEST_CASE("a mobile backend requested on desktop is refused with the reason") {
+    WindowDesc desc;
+    desc.backend = WindowBackend::Android;
+    auto android = Window::create(desc);
+    REQUIRE_FALSE(android.ok());
+    CHECK(android.error().message().find("mobile window backends") != std::string::npos);
+
+    desc.backend = WindowBackend::Ios;
+    auto ios = Window::create(desc);
+    REQUIRE_FALSE(ios.ok());
+    CHECK(ios.error().message().find("mobile window backends") != std::string::npos);
+}
+#endif
 
 TEST_CASE("the null window needs no display and reports no context") {
     WindowDesc desc;

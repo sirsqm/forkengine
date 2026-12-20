@@ -11,6 +11,10 @@
 // "present" is not an option there.
 #if defined(FE_PLATFORM_WEB)
 #include "WebWindow.h"
+#elif defined(FE_PLATFORM_ANDROID)
+#include "AndroidWindow.h"
+#elif defined(FE_PLATFORM_IOS)
+#include "IosWindow.h"
 #else
 #include "GlfwWindow.h"
 #endif
@@ -122,6 +126,14 @@ Result<std::unique_ptr<Window>> Window::create(const WindowDesc& desc) {
     // in a browser.
     (void)desc.backend;
     return WebWindow::create(desc);
+#elif defined(FE_PLATFORM_ANDROID)
+    // Android has one context-bearing backend, so a request for any other
+    // context backend is served by it. A Null request was handled above.
+    (void)desc.backend;
+    return AndroidWindow::create(desc);
+#elif defined(FE_PLATFORM_IOS)
+    (void)desc.backend;
+    return IosWindow::create(desc);
 #else
     if (desc.backend == WindowBackend::Web) {
         // A web window is a canvas, which only exists in a web build. Report it
@@ -129,6 +141,9 @@ Result<std::unique_ptr<Window>> Window::create(const WindowDesc& desc) {
         // native build fails loudly instead of quietly doing the wrong thing.
         return Error("the web window backend is only available in a web build "
                      "(configure with the Emscripten toolchain)");
+    }
+    if (desc.backend == WindowBackend::Android || desc.backend == WindowBackend::Ios) {
+        return Error("the mobile window backends are only available in an Android or iOS build");
     }
     return GlfwWindow::create(desc);
 #endif

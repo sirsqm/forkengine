@@ -5,12 +5,39 @@
 # the engine's public headers only and links FE::engine and nothing else - no
 # editor, no ImGui - because a shipped build should carry only what it runs.
 
-add_executable(fork_player src/main.cpp)
+fe_platform_is_android(FE_TARGETS_ANDROID)
+fe_platform_is_ios(FE_TARGETS_IOS)
+
+if(FE_TARGETS_ANDROID)
+  # A native activity loads a shared library by name, not an executable. The
+  # glue is compiled here rather than into the engine archive: a static archive's
+  # ANativeActivity_onCreate is not pulled into the shared library unless
+  # something references it.
+  add_library(fork_player SHARED src/main.cpp
+              "${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c")
+  target_include_directories(fork_player PRIVATE "${ANDROID_NDK}/sources/android/native_app_glue")
+  # The glue is NDK-owned C with format specifiers that trip -Wformat-pedantic;
+  # its warnings are not this tree's to fix.
+  set_source_files_properties("${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c"
+                              PROPERTIES COMPILE_OPTIONS "-w")
+  target_link_libraries(fork_player PRIVATE android log)
+elseif(FE_TARGETS_IOS)
+  # The player's entry point is UIApplicationMain, which needs UIKit and an
+  # Objective-C++ translation unit. The source is compiled as C++ everywhere
+  # else, so the language is set only for this target.
+  add_executable(fork_player MACOSX_BUNDLE src/main.cpp)
+  set_source_files_properties(src/main.cpp PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fno-objc-arc")
+  target_compile_options(fork_player PRIVATE -Wno-deprecated-declarations)
+  target_link_libraries(fork_player PRIVATE "-framework UIKit" "-framework QuartzCore" "-framework Foundation")
+else()
+  add_executable(fork_player src/main.cpp)
+endif()
 target_link_libraries(fork_player PRIVATE FE::engine fe_warnings)
 target_compile_features(fork_player PRIVATE cxx_std_20)
 
 set_target_properties(fork_player PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
 # The web build of the player is loaded by the export's shell as an ES module,

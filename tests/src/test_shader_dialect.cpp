@@ -461,7 +461,7 @@ TEST_CASE("the platform default is the dialect a device created without one repo
     // every desktop context the engine targets is GLSL 330 core. The test suite
     // only builds for desktop, but the branch is written the same way as the
     // engine's so the expectation stays honest if it ever runs elsewhere.
-#if defined(FE_PLATFORM_WEB)
+#if defined(FE_PLATFORM_WEB) || defined(FE_PLATFORM_ANDROID) || defined(FE_PLATFORM_IOS)
     CHECK(default_shader_dialect() == rhi::ShaderDialect::Es);
 #else
     CHECK(default_shader_dialect() == rhi::ShaderDialect::DesktopCore);

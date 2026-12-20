@@ -49,28 +49,22 @@
 # branch from the same FE_PLATFORM_WEB macro. See
 # docs/adr/0074-web-window-backend.md.
 #
-# A mobile target has its own backend too (a native activity on Android, a UIKit
-# surface on iOS), and it is not written yet: the toolchain and the macro are the
-# seam (docs/adr/0105-android-window-backend.md,
-# docs/adr/0114-ios-window-backend.md). Failing here, with the reason, is better
-# than silently selecting GLFW and producing a compile error a caller has to
-# decode — GLFW cannot open a window on a phone at all.
+# A mobile target has its own backend too: a native activity and EGL surface on
+# Android, and a UIKit view with a CAEAGLLayer on iOS. The platform classifier
+# chooses it, so a phone build never compiles GLFW. See
+# docs/adr/0105-android-window-backend.md and
+# docs/adr/0114-ios-window-backend.md.
 # ---------------------------------------------------------------------------
 fe_platform_is_web(FE_TARGETS_WEB)
+fe_platform_is_android(FE_TARGETS_ANDROID)
+fe_platform_is_ios(FE_TARGETS_IOS)
 fe_platform_is_mobile(FE_TARGETS_MOBILE)
 if(FE_TARGETS_WEB)
   set(FE_WINDOW_BACKEND_SOURCE src/platform/WebWindow.cpp)
-elseif(FE_TARGETS_MOBILE)
-  message(
-    FATAL_ERROR
-      "The mobile window backend is not written yet, so this target cannot be "
-      "built.\n"
-      "The toolchain and the platform macro are in place; the native activity, "
-      "the surface, and the lifecycle are the remaining half of "
-      "docs/SHIPPING_QUEUE.md (`android-window-backend` / `ios-window-backend`). "
-      "See docs/adr/0105-android-window-backend.md and "
-      "docs/adr/0114-ios-window-backend.md."
-  )
+elseif(FE_TARGETS_ANDROID)
+  set(FE_WINDOW_BACKEND_SOURCE src/platform/AndroidWindow.cpp)
+elseif(FE_TARGETS_IOS)
+  set(FE_WINDOW_BACKEND_SOURCE src/platform/IosWindow.mm)
 else()
   set(FE_WINDOW_BACKEND_SOURCE src/platform/GlfwWindow.cpp)
 endif()
@@ -262,9 +256,9 @@ target_link_libraries(
 
 # The public headers must not leak GLFW. GLFW is a private implementation detail
 # of the platform layer; only forward-declared handles appear in public headers.
-# The define is harmless on web (nothing includes GLFW there) but it is only
-# meaningful on desktop, so it is applied where GLFW exists.
-if(NOT FE_TARGETS_WEB)
+# The define is harmless where nothing includes GLFW, but it is only meaningful
+# on desktop, so it is applied where GLFW exists.
+if(NOT FE_TARGETS_WEB AND NOT FE_TARGETS_MOBILE)
   target_compile_definitions(fork_engine PRIVATE GLFW_INCLUDE_NONE)
 endif()
 
@@ -289,6 +283,37 @@ target_link_libraries(fork_engine PUBLIC Threads::Threads)
 # because a consumer (a game, or the test that serves a pack) opens sockets too.
 if(WIN32)
   target_link_libraries(fork_engine PUBLIC ws2_32)
+endif()
+
+# The mobile window backends and their GLES3 contexts. Android's native activity
+# glue is compiled into the shipped shared library, not the engine archive (a
+# static archive's ANativeActivity_onCreate is not pulled in unless something
+# references it), so only the system libraries are linked here. iOS's EAGL
+# surface lives in UIKit, QuartzCore, and OpenGLES.
+if(FE_TARGETS_ANDROID)
+  find_library(FE_ANDROID_LIB android REQUIRED)
+  find_library(FE_ANDROID_LOG_LIB log REQUIRED)
+  find_library(FE_ANDROID_EGL_LIB EGL REQUIRED)
+  find_library(FE_ANDROID_GLES_LIB GLESv3 REQUIRED)
+  target_include_directories(fork_engine PRIVATE "${ANDROID_NDK}/sources/android/native_app_glue")
+  target_link_libraries(fork_engine PUBLIC ${FE_ANDROID_LIB} ${FE_ANDROID_LOG_LIB} ${FE_ANDROID_EGL_LIB}
+                                           ${FE_ANDROID_GLES_LIB})
+endif()
+if(FE_TARGETS_IOS)
+  # The backend is MRC (it owns its EAGL context and view with explicit
+  # retain/release), and Apple's OpenGL ES headers are deprecated but still the
+  # supported GLES3 path. Neither warning is a defect in this tree.
+  set_source_files_properties(src/platform/IosWindow.mm PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
+  target_compile_options(fork_engine PRIVATE -Wno-deprecated-declarations)
+  find_library(FE_IOS_UIKIT_FRAMEWORK UIKit REQUIRED)
+  find_library(FE_IOS_QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
+  find_library(FE_IOS_OPENGLES_FRAMEWORK OpenGLES REQUIRED)
+  find_library(FE_IOS_FOUNDATION_FRAMEWORK Foundation REQUIRED)
+  target_link_libraries(
+    fork_engine
+    PUBLIC ${FE_IOS_UIKIT_FRAMEWORK} ${FE_IOS_QUARTZCORE_FRAMEWORK} ${FE_IOS_OPENGLES_FRAMEWORK}
+           ${FE_IOS_FOUNDATION_FRAMEWORK}
+  )
 endif()
 
 # Generated version header; engine sources include it, so they must wait for it.

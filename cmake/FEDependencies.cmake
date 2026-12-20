@@ -27,9 +27,16 @@ set(FE_DOCTEST_TAG "v2.4.12" CACHE STRING "Pinned doctest release tag")
 set(FE_IMGUI_TAG "v1.92.9-docking" CACHE STRING "Pinned Dear ImGui docking tag")
 
 # FEPlatform is included before anything else so the platform macros are defined
-# and `fe_platform_is_web()` is available here; it is a no-op if FESettings
+# and the platform predicates are available here; it is a no-op if FESettings
 # already included it.
 include(FEPlatform)
+fe_platform_is_web(FE_TARGETS_WEB)
+fe_platform_is_mobile(FE_TARGETS_MOBILE)
+if(FE_TARGETS_WEB OR FE_TARGETS_MOBILE)
+  set(FE_TARGETS_DESKTOP FALSE)
+else()
+  set(FE_TARGETS_DESKTOP TRUE)
+endif()
 
 # ---------------------------------------------------------------------------
 # glad - OpenGL function loader (vendored, generated once, committed).
@@ -46,8 +53,7 @@ include(FEPlatform)
 # there. It is an empty-string default rather than unset so the variable is
 # always defined and a caller can link it unconditionally.
 set(FE_GL_LOADER_TARGET "")
-fe_platform_is_web(FE_TARGETS_WEB)
-if(NOT FE_TARGETS_WEB)
+if(FE_TARGETS_DESKTOP)
   add_library(glad_gl_core_33 STATIC "${PROJECT_SOURCE_DIR}/third_party/glad/src/gl.c")
   add_library(FE::glad ALIAS glad_gl_core_33)
   set(FE_GL_LOADER_TARGET FE::glad)
@@ -68,7 +74,7 @@ endif()
 # web build skips it entirely and takes the web window backend instead (a later
 # queue item); the platform layer's OS-free modules still compile.
 set(FE_GLFW_TARGET "")
-if(NOT FE_TARGETS_WEB)
+if(FE_TARGETS_DESKTOP)
   if(FE_USE_SYSTEM_DEPS)
     find_package(glfw3 3.4 QUIET)
     if(TARGET glfw)

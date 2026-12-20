@@ -2,6 +2,7 @@
 3d-in-the-browser
 agents-launcher-trap
 android-export-template
+android-window-backend
 animation-blend-tree
 animation-events
 appimage-editor
@@ -49,6 +50,8 @@ headless-browser-verification
 in-game-ui
 input-text-events
 install-rules
+ios-export-template
+ios-window-backend
 joint-position-motors
 joint-position-motors-2d
 linux-appimage

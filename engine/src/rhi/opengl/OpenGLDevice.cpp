@@ -7,13 +7,16 @@
 
 // The GL declarations come from a different place per platform. On desktop they
 // come from glad, the vendored loader that resolves entry points against the
-// driver through the window. On web there is no loader to vendor: the browser
-// *is* the GL implementation, and Emscripten's own GLES3 header declares the
-// same names with the same types, with the entry points supplied by its WebGL2
-// binding. The device code below is identical either way; only the declarations
-// and the "load the pointers" step differ. See
-// docs/adr/0074-web-window-backend.md.
-#if defined(FE_PLATFORM_WEB)
+// driver through the window. On web, Android, and iOS there is no loader to
+// vendor: the browser *is* the GL implementation, and the mobile platforms link
+// GLES3 directly, so their own GLES3 headers declare the same names with the
+// same types. The device code below is identical either way; only the
+// declarations and the "load the pointers" step differ. See
+// docs/adr/0074-web-window-backend.md, docs/adr/0105-android-window-backend.md,
+// and docs/adr/0114-ios-window-backend.md.
+#if defined(FE_PLATFORM_IOS)
+#include <OpenGLES/ES3/gl.h>
+#elif defined(FE_PLATFORM_WEB) || defined(FE_PLATFORM_ANDROID)
 #include <GLES3/gl3.h>
 #else
 #include <glad/gl.h>
@@ -335,9 +338,10 @@ private:
 // texture (sampleable, for the shadow pass), chosen by `sample_depth`.
 class OpenGLRenderTarget final : public RenderTarget {
 public:
-    OpenGLRenderTarget(std::string name, u32 width, u32 height, bool color, bool depth, bool sample_depth)
+    OpenGLRenderTarget(std::string name, u32 width, u32 height, bool color, bool depth, bool sample_depth,
+                       Window* window)
         : name_(std::move(name)), width_(width), height_(height), has_color_(color), depth_(depth),
-          sample_depth_(sample_depth) {}
+          sample_depth_(sample_depth), window_(window) {}
 
     ~OpenGLRenderTarget() override {
         if (depth_buffer_ != 0) {
@@ -361,7 +365,7 @@ public:
         glViewport(0, 0, static_cast<GLsizei>(width_), static_cast<GLsizei>(height_));
     }
 
-    void unbind() override { glBindFramebuffer(GL_FRAMEBUFFER, 0); }
+    void unbind() override { glBindFramebuffer(GL_FRAMEBUFFER, default_framebuffer()); }
 
     void clear(const ClearColor& color) override {
         glClearColor(color.r, color.g, color.b, color.a);
@@ -405,7 +409,7 @@ public:
         }
 
         const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, default_framebuffer());
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             return Error("render target '" + name_ + "' is incomplete (GL status " + std::to_string(status) + ")");
         }
@@ -413,6 +417,10 @@ public:
     }
 
 private:
+    [[nodiscard]] GLuint default_framebuffer() const noexcept {
+        return window_ != nullptr ? window_->default_framebuffer() : 0;
+    }
+
     std::string name_;
     u32 width_;
     u32 height_;
@@ -420,6 +428,11 @@ private:
     bool depth_;
     bool sample_depth_;
     GLuint framebuffer_ = 0;
+    // The window whose default framebuffer is restored when this target is
+    // unbound. It is queried rather than captured because iOS rebuilds the
+    // CAEAGLLayer framebuffer on a layout or resume, and a captured id would
+    // then name a deleted framebuffer.
+    Window* window_ = nullptr;
     GLuint depth_buffer_ = 0;
     std::shared_ptr<OpenGLTexture> color_;
     std::shared_ptr<OpenGLTexture> depth_texture_;
@@ -449,7 +462,13 @@ public:
         }
     }
 
-    [[nodiscard]] const char* backend_name() const noexcept override { return "OpenGL 3.3"; }
+    [[nodiscard]] const char* backend_name() const noexcept override {
+#if defined(FE_PLATFORM_ANDROID) || defined(FE_PLATFORM_IOS)
+        return "OpenGL ES 3";
+#else
+        return "OpenGL 3.3";
+#endif
+    }
 
     [[nodiscard]] std::string info() const override {
         const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
@@ -539,7 +558,7 @@ public:
             return Error("create_render_target: dimensions must be non-zero");
         }
         auto target = std::make_shared<OpenGLRenderTarget>(desc.name, desc.width, desc.height, desc.color, desc.depth,
-                                                           desc.depth && desc.sample_depth);
+                                                           desc.depth && desc.sample_depth, window_);
         if (Error error = target->create_attachments(); error) {
             return error;
         }
@@ -548,8 +567,9 @@ public:
 
     void begin_frame(u32 framebuffer_width, u32 framebuffer_height, const ClearColor& clear_color) override {
         // A frame always starts on the window's default framebuffer, whatever an
-        // editor viewport left bound in the previous frame.
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        // editor viewport left bound in the previous frame. It is 0 on desktop
+        // and Android, and the CAEAGLLayer framebuffer on iOS.
+        glBindFramebuffer(GL_FRAMEBUFFER, window_->default_framebuffer());
         bound_target_ = nullptr;
         default_framebuffer_width_ = framebuffer_width;
         default_framebuffer_height_ = framebuffer_height;
@@ -577,7 +597,7 @@ public:
             // matters: a caller that renders into a small panel target and then
             // back to the window must not inherit the panel's viewport, or the
             // window draw lands in a corner.
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, window_->default_framebuffer());
             bound_target_ = nullptr;
             set_viewport(0, 0, default_framebuffer_width_, default_framebuffer_height_);
             return;
@@ -827,10 +847,11 @@ namespace {
 // resolver is a member function. This trampoline bridges the two: it is only
 // ever called during create_opengl_device(), where the window is known.
 //
-// On web there is nothing to load: Emscripten's WebGL2 binding supplies the
-// entry points directly, so the trampoline is compiled out rather than left as
-// dead code that would need a glad header.
-#if !defined(FE_PLATFORM_WEB)
+// On web and mobile there is nothing to load: the browser's WebGL2 binding and
+// the platforms' linked GLES3 libraries supply the entry points directly, so the
+// trampoline is compiled out rather than left as dead code that would need a
+// glad header.
+#if !defined(FE_PLATFORM_WEB) && !defined(FE_PLATFORM_ANDROID) && !defined(FE_PLATFORM_IOS)
 Window* g_loading_window = nullptr;
 
 void* load_gl_proc(const char* name) {
@@ -841,10 +862,10 @@ void* load_gl_proc(const char* name) {
 } // namespace
 
 Result<std::unique_ptr<Device>> create_opengl_device(Window& window, ShaderDialect dialect) {
-#if defined(FE_PLATFORM_WEB)
-    // The browser resolves its own WebGL2 entry points; the context is already
-    // current, so there is nothing left to load. The parameter stays because the
-    // factory signature is the same on both platforms.
+#if defined(FE_PLATFORM_WEB) || defined(FE_PLATFORM_ANDROID) || defined(FE_PLATFORM_IOS)
+    // The browser and the mobile platforms resolve their GLES3 entry points
+    // directly; the context is already current, so there is nothing left to
+    // load. The parameter stays because the factory signature is the same.
     (void)window;
 #else
     // Resolve the OpenGL entry points through the window's loader. This must

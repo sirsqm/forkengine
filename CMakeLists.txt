@@ -63,6 +63,17 @@ include(FEWarnings)
 include(FEVersion)
 include(FEDependencies)
 include(FEInstall)
+
+# The iOS window backend is Objective-C++ (UIKit and CAEAGLLayer). Enable the
+# language only for that target, so a desktop, web, or Android configure does not
+# require an Objective-C++ compiler. See docs/adr/0114-ios-window-backend.md.
+fe_platform_is_ios(FE_TARGETS_IOS)
+if(FE_TARGETS_IOS)
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 20)
+  set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+  set(CMAKE_OBJCXX_EXTENSIONS OFF)
+endif()
 # The SDK payload: the third-party headers and archives the public API and the
 # link line need, plus a CMake package config. Separate from FEInstall.cmake
 # because it is a dependency payload, not our own targets. See ADR-0102.

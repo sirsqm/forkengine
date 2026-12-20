@@ -83,8 +83,34 @@ selects the window backend on `fe_platform_is_web()` and `fe_platform_is_mobile(
 and, for a mobile target, stops with a message naming the missing backend. The
 alternative — falling through to `GlfwWindow.cpp` — would compile GLFW into a
 build that cannot use it and fail with an error a caller has to decode. A mobile
-configure is not yet a buildable target; this makes that fact explicit at the
-first step rather than at the last.
+configure was not yet a buildable target, and this made that fact explicit at
+the first step rather than at the last. The backend section below replaces that
+stop with a real surface.
+
+## The backend (landed)
+
+`engine/src/platform/IosWindow.mm` implements the surface the seam was waiting
+for: a `UIView` backed by a `CAEAGLLayer`, an `EAGLContext` at OpenGL ES 3, and
+colour/depth renderbuffers rebuilt on `layoutSubviews` so a rotation or a safe-area
+change gets a framebuffer of the new size. It is Objective-C++ under manual
+reference counting, which is the mode the engine's other Apple-facing code uses,
+so the file does not impose ARC on the build. Touches arrive through
+`touchesBegan`/`Moved`/`Ended`/`Cancelled` and are forwarded to
+`InputState::set_touch`; `UIApplication` active/inactive notifications drive
+`Window::notify_suspend()`/`notify_resume()`.
+
+`tools/player/src/main.cpp` gains the `UIApplicationMain` entry point and a
+`UIViewController` that owns the window, and `engine/CMakeLists.txt` compiles
+`IosWindow.mm` as Objective-C++ with UIKit, QuartzCore, and Foundation linked.
+`fork_export --target ios` carries `FE_PLATFORM_IOS` on the runtime target for
+the same reason the Android template does: the target is a sibling of the engine
+subdirectory, so the directory-scoped platform macro would not reach it.
+
+The hard host constraint remains: this code was written on Linux, which has no
+Apple SDK, so it has not been compiled here. The macOS acceptance run is
+`cmake -S . -B build-ios -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/ios.cmake`
+followed by a build of the exported project; the toolchain still refuses on a
+non-macOS host with that reason rather than stubbing the SDK.
 
 ## Consequences
 
@@ -98,11 +124,12 @@ first step rather than at the last.
   toolchain: the classification and the macro set are pure functions, so the
   branch a desktop build never takes is still covered. In particular the tests
   assert that iOS is *not* macOS and macOS is *not* iOS, which is the trap.
-- **The iOS runtime is not written.** A `--target ios` export does not exist, and
-  the iOS window backend — a Metal or GLES surface, the lifecycle, and touch — is
-  the item's remaining half. The seam is the coherent, tested first step, exactly
-  as ADR-0105 was for Android, and the export template (its own queue item)
-  follows the same shape as ADR-0113.
+- **The iOS runtime is written, but not built here.** `IosWindow.mm` supplies the
+  EAGL surface, UIKit lifecycle, and touch handling, and `--target ios` writes a
+  project that compiles it. This environment has no Apple SDK, so the build and
+  the signed bundle are the macOS acceptance run rather than something the Linux
+  CI can prove. The seam remains the coherent, tested first step, exactly as
+  ADR-0105 was for Android, and the export template follows ADR-0113's shape.
 - A mobile configure now fails with a clear message instead of a GLFW compile
   error, which is a small change to what a `-DCMAKE_TOOLCHAIN_FILE=…android.cmake`
   run does today: it previously reached the compiler and failed there.

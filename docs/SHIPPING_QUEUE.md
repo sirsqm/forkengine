@@ -370,12 +370,20 @@ Implement the Android window backend: native activity, EGL surface, lifecycle
 **Done when** the Android target builds and a documented command produces a
 runnable APK.
 
-Landed so far is the *seam*: the toolchain file and the `FE_PLATFORM_ANDROID`
-macro ([ADR-0105](adr/0105-android-window-backend.md)). The native activity, the
-EGL surface, the suspend/resume lifecycle, the touch handling, and the
-`android_main` entry point the player needs are still to write, so an Android
-configure is a build-system path, not a runnable target. This is the first half
-of the item, not the item.
+Landed: `AndroidWindow` is an EGL/GLES3 native-activity backend. It creates an
+EGL surface from the activity's `ANativeWindow`, handles the activity lifecycle
+(including the suspend/resume seam the engine's `Application` consumes), and
+maps native touch events onto `InputState`; `android_main` is the player entry
+point and the NDK's native-activity glue is compiled into `libfork_player.so`
+([ADR-0105](adr/0105-android-window-backend.md)). The checked-in
+`cmake/toolchains/android.cmake` forwards the NDK path through `try_compile`, and
+`fork_export --target android` carries the platform macro on the runtime target.
+Verified with NDK r27c: `cmake --build build-android --target fork_player`
+produces a shared library exporting `ANativeActivity_onCreate` and
+`android_main`, and a Gradle `assembleDebug` on the generated project produces
+an APK carrying `lib/arm64-v8a/libfork_player.so`, `lib/x86_64/libfork_player.so`,
+and the pack. Installing and launching that APK on a device or emulator is the
+remaining acceptance run; no emulator is available in the desktop CI.
 
 ### `android-export-template`
 
@@ -389,11 +397,12 @@ project whose app module compiles the player for the phone's ABIs, stages the
 pack and the manifest in the app's assets, and declares the native activity
 ([ADR-0113](adr/0113-android-export-template.md)). It is pure and unit-tested on
 the desktop CI, because it invokes no toolchain — exactly as the web export does
-not invoke Emscripten. What is *not* yet met is the item's own bar: the native
-build has no `android_main` to compile until `android-window-backend` lands its
-entry point, so the produced project does not yet `assembleDebug` into a runnable
-APK. The template is the seam that backend is built into; the "installs and
-launches" half waits on it.
+not invoke Emscripten. With `android-window-backend` landed, the generated
+project assembles: the JNI build compiles `android_main` and the native-activity
+glue into `libfork_player.so`, the manifest names that library, and Gradle
+packages both ABIs and the assets into `app-debug.apk`. The generated Gradle
+build pins CMake 3.31.6, because the SDK's default 3.22.1 is below the engine's
+3.24 floor. Installing and launching the APK on a device is the final run.
 
 ### `ios-window-backend`
 
@@ -402,14 +411,17 @@ Implement the iOS window backend: a Metal or GLES surface, lifecycle, and touch.
 **Done when** the iOS target builds and produces a runnable app bundle. Note:
 this needs a macOS host; record the constraint rather than stubbing it.
 
-Landed so far is the *seam*: `cmake/toolchains/ios.cmake` (which refuses on a
-non-macOS host with the reason, and records that Xcode is macOS-only) and the
-`FE_PLATFORM_IOS` / `FE_PLATFORM_MOBILE` macros with `fe_platform_is_ios()` and
-`fe_platform_is_mobile()` ([ADR-0114](adr/0114-ios-window-backend.md)). The
-surface, the lifecycle, the touch handling, and the app bundle are still to
-write, so an iOS configure is a build-system path, not a runnable target, and the
-build fails loudly on a mobile target until the backend exists. This is the first
-half of the item, not the item.
+Landed: `IosWindow` is an EAGL/OpenGL ES 3 backend over a `CAEAGLLayer`. It
+creates a `UIView` with a `CAEAGLLayer` inside the host window, rebuilds its
+framebuffers on layout, forwards touches to `InputState`, and reports
+`suspended()` from the UIKit active/inactive notifications. The player's iOS
+entry point is `UIApplicationMain`, and the generated export project compiles
+the runtime as Objective-C++ with UIKit and QuartzCore linked
+([ADR-0114](adr/0114-ios-window-backend.md)). The build itself needs a macOS
+host and Xcode, which this environment does not have; the constraint is recorded
+rather than stubbed, and a macOS run of
+`fork_export --target ios` + the iOS toolchain is the remaining acceptance
+step.
 
 ### `ios-export-template`
 
@@ -424,10 +436,12 @@ top-level `CMakeLists.txt` that builds the player as an app bundle
 launch, and the pack and manifest in `app/assets` for the project to copy into
 the bundle's Resources ([ADR-0115](adr/0115-ios-export-template.md)). The export
 is complete and tested on the desktop CI, because the template is pure and never
-invokes CMake or Xcode. The "a macOS host can sign and run" half waits on the
-iOS window backend, which is what the generated project compiles against
-(`ios-window-backend`): until it exists, configuring the project with the iOS
-toolchain stops at the mobile-backend check with a clear message.
+invokes CMake or Xcode. The iOS backend now exists, so the generated project
+compiles against a real runtime rather than stopping at the mobile-backend
+check; it also carries `FE_PLATFORM_IOS` on the runtime target, which is a
+sibling of the engine subdirectory and would otherwise miss the macro. A macOS
+host is still required to configure, sign, and launch the bundle; that is the
+remaining acceptance run.
 
 ---
 

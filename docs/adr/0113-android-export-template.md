@@ -39,14 +39,14 @@ including the one this change was written on. Third, the contract is a set of
 the manifest names the native library, the JNI CMakeLists builds it. A mismatch
 is a build that fails on a phone, the least debuggable place there is.
 
-There is also a fact this change must be honest about. `android-window-backend`
-is marked done in the queue, but what landed was the toolchain and the macro; the
-native activity, the EGL surface, and the `android_main` entry point are not
-written. So `fork_export --target android` can produce a *correct project* whose
-native build has no Android entry point to compile yet. That is not a reason to
-withhold the export template — it is the same shape ADR-0105 itself took, and the
-export template is the seam the backend will be built into — but it must be said
-rather than implied.
+There is also a fact this change had to be honest about at the time.
+`android-window-backend` was marked done in the queue, but what had landed was
+the toolchain and the macro; the native activity, the EGL surface, and the
+`android_main` entry point were not written. The template was therefore a
+*correct project* whose native build had no Android entry point to compile. That
+is no longer the position: `AndroidWindow` and `android_main` have since landed
+([ADR-0105](0105-android-window-backend.md)), so the project the template writes
+now assembles into an APK carrying the runtime.
 
 ## Decision
 
@@ -115,14 +115,15 @@ already follows.
   landing on disk are all asserted without Gradle or the NDK.
 - The export still needs no toolchain, so it runs on every machine the desktop CI
   runs on, and a change to it cannot fail for a reason unrelated to its own code.
-- **The Android runtime entry point is still not written.** A project the export
-  produces has a correct Gradle build and a native build with no `android_main`
-  to compile, so `./gradlew assembleDebug` does not yet produce a runnable APK.
-  That is the `android-window-backend` item's remaining half — native activity,
-  EGL surface, suspend/resume, and touch — and it is where the next Android work
-  goes. Until then `--target android` is a correct export of a project that does
-  not yet run, and the queue item's own bar ("installs and launches on a device
-  or emulator") is not met.
+- **The runtime entry point is written, and the project assembles.**
+  `android_main` and the native-activity glue compile into
+  `libfork_player.so`, and a Gradle `assembleDebug` on the generated project
+  produces `app-debug.apk` with `lib/arm64-v8a/libfork_player.so`,
+  `lib/x86_64/libfork_player.so`, and the pack. The generated Gradle build pins
+  CMake 3.31.6 because the SDK's default 3.22.1 is below the engine's 3.24
+  floor, and the manifest's generated comment avoids `--`, which XML comments
+  may not contain and which made the manifest unparseable at the Gradle step.
+  Installing and launching the APK on a device or emulator is the final run.
 - A document written before this change reads unchanged: no target is desktop,
   and the desktop manifest is still written without a target field.
 

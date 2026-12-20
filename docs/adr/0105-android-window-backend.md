@@ -75,6 +75,38 @@ each target and asserts the resulting macro set, including that `Android` yields
 ctest. The existing `test_fe_platform.cmake` gains the matching
 `fe_platform_is_android()` assertion for every platform it already classifies.
 
+## The backend (landed)
+
+The seam above was the first half. The second half is
+`engine/src/platform/AndroidWindow.{h,cpp}`: an `ANativeActivity`-driven window
+that creates an EGL display, config, and surface from the activity's
+`ANativeWindow`, makes an OpenGL ES 3 context current, and exposes that context
+through the same `Window` interface GLFW and the null backend implement. Touch
+events are read from the activity's input queue and mapped to
+`InputState::set_touch`; the activity's `APP_CMD_*` lifecycle calls
+`Window::notify_suspend()`/`notify_resume()`, which `Application` turns into a
+frozen update/render phase rather than a step against a stopped clock.
+
+`tools/player/src/main.cpp` gains `android_main`, and the NDK's
+`android_native_app_glue.c` is compiled into the shared runtime so the system
+finds `ANativeActivity_onCreate`; both symbols are exported by
+`libfork_player.so`. `engine/CMakeLists.txt` selects the backend on
+`fe_platform_is_mobile()` + `fe_platform_is_android()`, and the export template
+carries `FE_PLATFORM_ANDROID` on the runtime target, which is a sibling of the
+engine subdirectory and would otherwise miss the directory-scoped macro.
+
+The toolchain also forwards `ANDROID_NDK` through
+`CMAKE_TRY_COMPILE_PLATFORM_VARIABLES`: CMake's `try_compile` starts a fresh
+configure, and without the forward the nested include of the NDK toolchain saw no
+NDK path and failed the compiler check before the project configured.
+
+Verified on Linux with NDK r27c (arm64-v8a, android-24): the engine and
+`fork_player` build, the shared library exports both native-activity symbols, and
+a Gradle `assembleDebug` of `fork_export --target android` output produces an APK
+with `lib/arm64-v8a/libfork_player.so`, `lib/x86_64/libfork_player.so`, and the
+pack. Installing and launching it on a device or emulator is the remaining
+acceptance run; this environment has neither.
+
 ## Consequences
 
 - A source file that needs the Android backend can ask for `FE_PLATFORM_ANDROID`,

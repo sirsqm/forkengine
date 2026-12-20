@@ -258,6 +258,10 @@ private:
     bool profiling_enabled_ = true;
     bool exit_requested_ = false;
     bool headless_ = false;
+    // A lifecycle transition the host reported through notify_suspend(), kept
+    // separate from the window's platform state so the per-frame sync cannot
+    // resume a run the host paused. See step_frame().
+    bool host_suspended_ = false;
     // True between initialize() and shutdown(). step_frame() and shutdown() are
     // no-ops outside that window, so a caller that never started the loop cannot
     // advance or tear down a run that does not exist.

@@ -31,6 +31,9 @@
 
 # The NDK location: the cache variable first, then the environment variables the
 # SDK/NDK installers set. An empty result is the failure the check below reports.
+if(NOT DEFINED ANDROID_NDK AND DEFINED CMAKE_ANDROID_NDK)
+  set(ANDROID_NDK "${CMAKE_ANDROID_NDK}")
+endif()
 if(NOT DEFINED ANDROID_NDK)
   if(DEFINED ENV{ANDROID_NDK_HOME})
     set(ANDROID_NDK "$ENV{ANDROID_NDK_HOME}")
@@ -40,6 +43,15 @@ if(NOT DEFINED ANDROID_NDK)
     set(ANDROID_NDK "")
   endif()
 endif()
+
+# A toolchain file is re-included in a fresh scope for every try_compile, and
+# normal variables do not cross that boundary. Record the NDK in the cache so the
+# nested configure sees the same path instead of failing as if none was given.
+set(ANDROID_NDK "${ANDROID_NDK}" CACHE PATH "Android NDK root" FORCE)
+set(CMAKE_ANDROID_NDK "${ANDROID_NDK}" CACHE PATH "Android NDK root" FORCE)
+# try_compile runs a fresh configure and only forwards the variables listed here.
+# Without this, the nested include sees no NDK path and fails the compiler check.
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ANDROID_NDK CMAKE_ANDROID_NDK)
 
 set(FE_ANDROID_NDK_TOOLCHAIN "${ANDROID_NDK}/build/cmake/android.toolchain.cmake")
 if(NOT EXISTS "${FE_ANDROID_NDK_TOOLCHAIN}")

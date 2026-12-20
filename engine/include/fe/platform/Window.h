@@ -32,6 +32,14 @@ enum class WindowBackend : u8 {
     // Unlike Null this *does* own a graphics context, so a device is created for
     // it; see docs/adr/0074-web-window-backend.md.
     Web,
+    // The Android backend: a native activity, an EGL window surface, and touch
+    // and key events from the activity's input queue. Selected by an Android
+    // build (FE_PLATFORM_ANDROID); see docs/adr/0105-android-window-backend.md.
+    Android,
+    // The iOS backend: a UIView with a CAEAGLLayer and an EAGL OpenGL ES 3
+    // context, driven by UIKit touch and lifecycle callbacks. Selected by an iOS
+    // build (FE_PLATFORM_IOS); see docs/adr/0114-ios-window-backend.md.
+    Ios,
 };
 
 // How the OS pointer behaves over the window.
@@ -76,6 +84,13 @@ struct WindowDesc {
     // id.
     std::string canvas = "#canvas";
 
+    // The host object a mobile backend attaches to, opaque to the public API.
+    // Android expects an `android_app*` (the native activity glue's state), and
+    // iOS expects a `UIView*` to fill with the engine's GL view. Desktop and web
+    // ignore it. It is a `void*` so this header names no platform type and a
+    // desktop compiler never needs a mobile SDK to include it.
+    void* platform_handle = nullptr;
+
     // The icon shown in the title bar and the task bar. The default is the
     // engine's own mark, so a window looks like the engine without a caller
     // having to ask; an empty icon leaves the OS default. A backend that cannot
@@ -92,12 +107,15 @@ struct WindowDesc {
 // backend instead. Swapping windowing backends (or adding a second one) does
 // not ripple through the rest of the codebase.
 //
-// Three backends implement this interface: the GLFW desktop window, the null
-// (headless) window, and the web canvas window. The base class itself holds no
-// platform state: every OS call lives in a subclass, and the defaults below are
-// the no-op behaviour a window with no OS needs. See
-// docs/adr/0041-platform-contract-and-null-backend.md and
-// docs/adr/0074-web-window-backend.md.
+// Five backends implement this interface: the GLFW desktop window, the null
+// (headless) window, the web canvas window, the Android native-activity window,
+// and the iOS UIKit window. The base class itself holds no platform state: every
+// OS call lives in a subclass, and the defaults below are the no-op behaviour a
+// window with no OS needs. See
+// docs/adr/0041-platform-contract-and-null-backend.md,
+// docs/adr/0074-web-window-backend.md,
+// docs/adr/0105-android-window-backend.md, and
+// docs/adr/0114-ios-window-backend.md.
 //
 // A Window is move-only. Create one with Window::create().
 class Window {
@@ -125,6 +143,28 @@ public:
     [[nodiscard]] virtual bool should_close() const;
 
     virtual void request_close();
+
+    // True while the OS has suspended the app or taken its drawable surface
+    // away (an Android activity in the background, an iOS app that resigned
+    // active). The host still pumps events, but no frame should simulate or
+    // draw: there is no surface to present to, and the wall clock has kept
+    // running. Application forwards the transition to Engine::notify_suspend /
+    // notify_resume so the first active frame is rebaselined. Desktop and web
+    // report false; a browser tab's visibility is handled by the separate page
+    // visibility queue.
+    [[nodiscard]] virtual bool suspended() const noexcept { return false; }
+
+    // Records a host-driven lifecycle transition. iOS has no event queue that
+    // reports it, so the player's UIApplicationDelegate calls this from
+    // applicationWillResignActive / applicationDidBecomeActive. Android records
+    // its own transitions from the activity commands and does not need it; a
+    // desktop or web window ignores it.
+    virtual void set_suspended(bool suspended) noexcept { (void)suspended; }
+
+    // The framebuffer the backend presents to. Desktop and Android use the
+    // context's default framebuffer (0); iOS's CAEAGLLayer requires the backend
+    // to create one, and the device binds this instead of hardcoding 0.
+    [[nodiscard]] virtual unsigned int default_framebuffer() const noexcept { return 0; }
 
     [[nodiscard]] virtual u32 width() const noexcept;
     [[nodiscard]] virtual u32 height() const noexcept;

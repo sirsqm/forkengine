@@ -108,11 +108,14 @@ change and requires an ADR.
   lets the editor hold a scene without pulling in the runtime.
 - **`platform` hides the windowing library.** GLFW appears in public headers
   only as a forward-declared handle (`GLFWwindow*`), never as a header include.
-  The backend is chosen on `WindowDesc` (`WindowBackend::GLFW` or
-  `WindowBackend::Null`), so a second backend is a case in the one factory, not
-  a change above the module. The null backend (no window, no context) is what
+  The backend is chosen on `WindowDesc` (`WindowBackend::GLFW`, `Null`, `Web`,
+  `Android`, or `Ios`), so a second backend is a case in the one factory, not a
+  change above the module. The null backend (no window, no context) is what
   lets the engine run with no display; see
-  [ADR-0041](adr/0041-platform-contract-and-null-backend.md).
+  [ADR-0041](adr/0041-platform-contract-and-null-backend.md). The mobile
+  backends take the platform's native surface through
+  `WindowDesc::platform_handle` (an `ANativeActivity*` on Android, a `UIView*`
+  on iOS) and report `suspended()` across the host lifecycle.
 
 ## 3. The composition model
 
