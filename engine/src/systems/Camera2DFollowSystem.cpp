@@ -34,14 +34,19 @@ void Camera2DFollowSystem::update(const FrameContext& context, Scene& scene) {
 
         const Vec3 camera_world = transform_point(node.world_matrix(), Vec3{});
         const Vec3 target_world = transform_point(target->world_matrix(), Vec3{});
+        // The followed point is the target shifted by the authored offset; the
+        // deadzone is measured against it, so an offset frames the view without
+        // changing where the deadzone sits relative to the followed point.
+        const f32 followed_x = target_world.x + follow->offset.x;
+        const f32 followed_y = target_world.y + follow->offset.y;
 
         // The camera wants the target's offset from it clamped into the
         // deadzone: inside the rectangle that offset is unchanged, so the
         // desired position is the camera's own and it stays still.
-        const f32 offset_x = clamp_axis(target_world.x - camera_world.x, follow->deadzone.x);
-        const f32 offset_y = clamp_axis(target_world.y - camera_world.y, follow->deadzone.y);
-        const f32 desired_x = target_world.x - offset_x;
-        const f32 desired_y = target_world.y - offset_y;
+        const f32 offset_x = clamp_axis(followed_x - camera_world.x, follow->deadzone.x);
+        const f32 offset_y = clamp_axis(followed_y - camera_world.y, follow->deadzone.y);
+        const f32 desired_x = followed_x - offset_x;
+        const f32 desired_y = followed_y - offset_y;
 
         f32 next_x = camera_world.x;
         f32 next_y = camera_world.y;

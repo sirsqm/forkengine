@@ -104,6 +104,38 @@ TEST_CASE("a nil or self target leaves the camera still") {
     CHECK(world_position(*rig.camera) == Vec2{1.0f, 2.0f});
 }
 
+TEST_CASE("a camera follows the target plus the authored offset") {
+    Rig offset(Vec2{0.0f, 0.0f}, Vec2{10.0f, 4.0f}, Vec2{}, 0.1f);
+    Rig plain(Vec2{0.0f, 0.0f}, Vec2{10.0f, 4.0f}, Vec2{}, 0.1f);
+    offset.follow->offset = Vec2{2.0f, -3.0f};
+
+    Camera2DFollowSystem system;
+    for (int i = 0; i < 600; ++i) {
+        system.update(frame(1.0f / 60.0f), offset.scene);
+        system.update(frame(1.0f / 60.0f), plain.scene);
+    }
+
+    CHECK(world_position(*offset.camera).x == doctest::Approx(12.0f).epsilon(0.001));
+    CHECK(world_position(*offset.camera).y == doctest::Approx(1.0f).epsilon(0.001));
+    CHECK(world_position(*plain.camera).x == doctest::Approx(10.0f).epsilon(0.001));
+    CHECK(world_position(*plain.camera).y == doctest::Approx(4.0f).epsilon(0.001));
+}
+
+TEST_CASE("the follow deadzone is measured against the offset target") {
+    Rig rig(Vec2{0.0f, 0.0f}, Vec2{10.0f, 0.0f}, Vec2{1.0f, 1.0f}, 0.1f);
+    rig.follow->offset = Vec2{0.0f, 5.0f};
+
+    Camera2DFollowSystem system;
+    for (int i = 0; i < 600; ++i) {
+        system.update(frame(1.0f / 60.0f), rig.scene);
+    }
+
+    // The followed point is (10, 5); the deadzone stops the camera one unit
+    // below and left of it rather than one unit below the un-offset target.
+    CHECK(world_position(*rig.camera).x == doctest::Approx(9.0f).epsilon(0.001));
+    CHECK(world_position(*rig.camera).y == doctest::Approx(4.0f).epsilon(0.001));
+}
+
 TEST_CASE("Camera2DFollow is a reflected component") {
     reflect::register_builtin_types();
     const reflect::TypeDesc* desc = reflect::Registry::instance().find(Camera2DFollow::kTypeName);

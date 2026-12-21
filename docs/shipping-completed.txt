@@ -21,6 +21,7 @@ blend-clip-events
 build
 camera2d-bounds-clamp
 camera2d-follow
+camera2d-follow-offset
 camera2d-pixel-snap
 camera2d-screen-shake
 camera2d-zoom-clamp

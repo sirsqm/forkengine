@@ -1803,6 +1803,120 @@ to the tile's UVs during extraction, a cell with no flags keeps its UVs
 unchanged, and a test asserts a flipped cell's UV rectangle is mirrored on the
 requested axis and an unflipped cell is identical to before.
 
+### `camera2d-follow-offset`
+
+A follow camera always centres the target, so framing a player slightly above
+the centre or leading a side-scroller in the direction of travel means moving
+the target node or adding a second rig between the camera and the body.
+
+**Done when** `Camera2DFollow` carries a world-space offset vector (default
+zero) added to the followed target's position, the deadzone is measured against
+the offset point, a zero offset leaves the camera's path unchanged, and a test
+asserts a camera with an offset converges to the target plus the offset while
+the same rig without one converges to the target.
+
+### `sprite-animator-ping-pong`
+
+A sprite clip can only loop forward or stop on its last frame, so a bounce, a
+pulse, or a two-frame idle has to duplicate the sheet reversed or drive the
+frame from a script.
+
+**Done when** `SpriteAnimator` carries a ping-pong mode (default off), the
+update reverses the frame direction at each end without repeating the end frame,
+the default leaves a looping clip advancing forward exactly as before, and a
+test advances a three-frame ping-pong clip and asserts the sequence is 0,1,2,1,0
+while the forward mode still produces 0,1,2,0.
+
+### `text-label-visible-characters`
+
+A label draws every glyph at once, so a dialogue box cannot reveal its line one
+character at a time without rebuilding the string and losing the authored text.
+
+**Done when** `TextLabel` carries an optional visible-character count (zero, the
+default, means all), layout draws only the first that many source bytes and
+applies its alignment and width limit to that prefix, a label with no limit lays
+out exactly as before, and a test reveals a prefix of a line and asserts only
+the prefix's glyphs are extracted and the last one sits at the prefix's pen
+position.
+
+### `tilemap-animation-pause`
+
+An animated tilemap has no pause switch, so a game that freezes on a menu or for
+a hit-stop must stop the whole tilemap update and remember where playback was.
+
+**Done when** `Tilemap` carries an animation-playing flag (default true), the
+update leaves `animation_time` untouched while it is false and resumes from the
+same point when it is set again, and a test advances the clock, pauses, advances
+twice as long, asserts the drawn frame is unchanged, then resumes and asserts it
+advances from where it stopped.
+
+### `ui-element-nine-slice`
+
+A UI panel texture stretches with the element's box, so a bordered frame or a
+rounded button distorts its corners and its outline thickness as the panel
+grows.
+
+**Done when** `UiElement` carries a nine-slice border (four edge insets in
+texels) for its texture layer, extraction emits nine texture quads with the
+corners unscaled and the edges and centre stretched between them, a zero border
+leaves the single stretched texture quad exactly as before, and a test asserts a
+bordered element produces nine texture quads whose corner quads keep their
+authored texel size.
+
+### `sprite2d-uv-rotation`
+
+A sprite can mirror its UVs but cannot rotate them, so a tile or atlas cell
+authored sideways needs a duplicate image in the sheet.
+
+**Done when** `Sprite2D` carries a UV rotation in quarter turns (zero to three,
+default zero) applied to its UV rectangle during extraction, a zero rotation
+keeps the rectangle unchanged, and a test asserts each quarter turn maps the
+rectangle's corners to the next rotation and that four turns reproduce the
+authored rectangle.
+
+### `physics3d-velocity-clamp`
+
+A 3D rigid body's linear velocity is unbounded, so a stack of impulses or a bad
+script can fling it through the level in a single step; the 2D body already has
+a limit.
+
+**Done when** a 3D rigid body carries a maximum speed, the world clamps the
+velocity magnitude after integration while leaving its direction intact, a
+default of zero disables the clamp, and a test asserts a body launched faster
+than the limit ends the step at the limit while one below it is untouched.
+
+### `tilemap-animation-speed`
+
+Every animated tile runs at its authored frames-per-second only, so a slow torch
+and a fast portal cannot share one tilemap clock.
+
+**Done when** a `Tilemap::TileAnimation` carries a playback-rate multiplier
+(default one), the update advances that animation's frame by the elapsed time
+scaled by the rate, a rate of zero holds its current frame while other
+animations keep advancing, and a test advances the same elapsed time at half and
+double rate and asserts the chosen frame advances half and twice as far.
+
+### `text-label-shadow`
+
+A label cannot cast a drop shadow, so text over a busy background has to be
+duplicated as a second node with its own offset and colour.
+
+**Done when** `TextLabel` carries a shadow offset and shadow colour, extraction
+emits one extra glyph quad per drawn glyph, offset by the shadow vector and
+tinted by the shadow colour and drawn behind the main glyphs, a zero offset (the
+default) emits no shadow quads, and a test asserts a shadowed label emits twice
+the quads with the first half offset and tinted.
+
+### `physics2d-angular-velocity-clamp`
+
+A 2D body's angular velocity is unbounded, so a stack of torques or a bad script
+can spin it arbitrarily fast; the linear velocity already has a limit.
+
+**Done when** a 2D rigid body carries a maximum angular speed, the world clamps
+the angular velocity magnitude after integration while keeping its sign, a
+default of zero disables the clamp, and a test asserts a body spinning faster
+than the limit ends the step at the limit while one below it is untouched.
+
 ---
 ## Backlog — not yet ordered
 

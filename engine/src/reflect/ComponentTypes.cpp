@@ -102,6 +102,8 @@ void register_camera2d_follow(Registry& registry) {
                                                                ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_vector_group<Camera2DFollow, Vec2>("deadzone", &Camera2DFollow::deadzone, "Vec2", {"x", "y"}));
+    desc.properties.push_back(
+        make_vector_group<Camera2DFollow, Vec2>("offset", &Camera2DFollow::offset, "Vec2", {"x", "y"}));
 
     registry.register_type(std::move(desc));
 }

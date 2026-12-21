@@ -40,6 +40,15 @@ public:
     // target can move without the camera following. Zero tracks the target
     // exactly.
     Vec2 deadzone{};
+
+    // A constant world-space offset added to the followed target's position.
+    // The camera settles at `target + offset`, which lets a game frame a player
+    // slightly above the centre or lead a side-scroller in the direction of
+    // travel without moving the target or adding a second rig. The deadzone is
+    // measured against the offset point, so it composes with the offset rather
+    // than fighting it. Zero (the default) leaves the followed point exactly the
+    // target's position, so an existing camera's path is unchanged.
+    Vec2 offset{};
 };
 
 } // namespace fe
