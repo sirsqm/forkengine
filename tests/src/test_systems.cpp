@@ -14,6 +14,7 @@
 #include <cmath>
 #include <ostream>
 #include <string>
+#include <vector>
 
 using namespace fe;
 
@@ -210,6 +211,77 @@ TEST_CASE("looping wraps and non-looping clamps to the last frame") {
     CHECK(clamp->current_frame == clamp->count() - 1);
 }
 
+TEST_CASE("a ping-pong clip bounces at each end without repeating the end frame") {
+    Scene scene;
+    auto* animator = add_animated_sprite(scene, 3, 1, 10.0f);
+    animator->ping_pong = true;
+
+    SpriteAnimationSystem system;
+    std::vector<u32> frames{animator->current_frame};
+    for (int i = 0; i < 6; ++i) {
+        system.update(frame(0.1f), scene);
+        frames.push_back(animator->current_frame);
+    }
+    // 0,1,2 then back down: the last cell is shown once per pass, not twice.
+    CHECK(frames == std::vector<u32>{0, 1, 2, 1, 0, 1, 2});
+    CHECK(animator->reverse == false);
+}
+
+TEST_CASE("the default forward mode still wraps 0,1,2,0") {
+    Scene scene;
+    auto* animator = add_animated_sprite(scene, 3, 1, 10.0f);
+    REQUIRE_FALSE(animator->ping_pong);
+
+    SpriteAnimationSystem system;
+    std::vector<u32> frames{animator->current_frame};
+    for (int i = 0; i < 4; ++i) {
+        system.update(frame(0.1f), scene);
+        frames.push_back(animator->current_frame);
+    }
+    CHECK(frames == std::vector<u32>{0, 1, 2, 0, 1});
+}
+
+TEST_CASE("a ping-pong clip starting at the far end runs backward") {
+    Scene scene;
+    auto* animator = add_animated_sprite(scene, 3, 1, 10.0f);
+    animator->ping_pong = true;
+    animator->current_frame = 2;
+    animator->reverse = true;
+
+    SpriteAnimationSystem system;
+    std::vector<u32> frames{animator->current_frame};
+    for (int i = 0; i < 4; ++i) {
+        system.update(frame(0.1f), scene);
+        frames.push_back(animator->current_frame);
+    }
+    CHECK(frames == std::vector<u32>{2, 1, 0, 1, 2});
+}
+
+TEST_CASE("a multi-cell ping-pong step bounces the same way single steps do") {
+    Scene scene;
+    auto* animator = add_animated_sprite(scene, 3, 1, 10.0f);
+    animator->ping_pong = true;
+
+    SpriteAnimationSystem system;
+    // Five cells at once from 0: 0 -> 1 -> 2 -> 1 -> 0 -> 1.
+    system.update(frame(0.5f), scene);
+    CHECK(animator->current_frame == 1);
+    CHECK(animator->reverse == false);
+    CHECK(system.last_advanced_count() == 1);
+}
+
+TEST_CASE("a ping-pong clip is never reported finished") {
+    Scene scene;
+    auto* animator = add_animated_sprite(scene, 3, 1, 10.0f, /*loop=*/false);
+    animator->ping_pong = true;
+
+    SpriteAnimationSystem system;
+    for (int i = 0; i < 10; ++i) {
+        system.update(frame(0.1f), scene);
+        CHECK(system.finished_count() == 0);
+    }
+}
+
 TEST_CASE("a one-shot animator reports finishing once and not again") {
     Scene scene;
     auto* animator = add_animated_sprite(scene, 2, 1, 10.0f, /*loop=*/false);
@@ -372,6 +444,8 @@ TEST_CASE("a sprite animator round-trips through the serializer via reflection")
     animator->speed = 2.5f;
     animator->playing = false;
     animator->loop = false;
+    animator->ping_pong = true;
+    animator->reverse = true;
     animator->current_frame = 5;
 
     auto json = serialization::scene::to_json(scene);
@@ -390,6 +464,8 @@ TEST_CASE("a sprite animator round-trips through the serializer via reflection")
     CHECK(loaded_animator->speed == doctest::Approx(2.5f));
     CHECK(loaded_animator->playing == false);
     CHECK(loaded_animator->loop == false);
+    CHECK(loaded_animator->ping_pong == true);
+    CHECK(loaded_animator->reverse == true);
     CHECK(loaded_animator->current_frame == 5);
 }
 

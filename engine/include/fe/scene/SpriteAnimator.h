@@ -47,6 +47,17 @@ public:
     // When false the animation stops on the last frame instead of wrapping.
     bool loop = true;
 
+    // When true the clip bounces instead of wrapping: the frame direction
+    // reverses at each end, so a three-frame clip plays 0, 1, 2, 1, 0, ... and
+    // the end frame is shown once per pass rather than twice. A ping-pong clip
+    // is a looping mode, so it never reports a finished one-shot.
+    bool ping_pong = false;
+
+    // Playback direction of a ping-pong clip: false runs forward, true runs
+    // backward. The system owns it and flips it at each end; it is ignored when
+    // ping_pong is false, so the default forward mode is unaffected.
+    bool reverse = false;
+
     // The cell currently shown. Always kept in [0, count()); the system wraps
     // it and clamps hand-edited values here.
     u32 current_frame = 0;

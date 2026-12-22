@@ -131,6 +131,10 @@ void register_sprite_animator(Registry& registry) {
     desc.properties.push_back(
         make_scalar<SpriteAnimator, bool>("loop", &SpriteAnimator::loop, ValueKind::Bool, &defaults));
     desc.properties.push_back(
+        make_scalar<SpriteAnimator, bool>("ping_pong", &SpriteAnimator::ping_pong, ValueKind::Bool, &defaults));
+    desc.properties.push_back(
+        make_scalar<SpriteAnimator, bool>("reverse", &SpriteAnimator::reverse, ValueKind::Bool, &defaults));
+    desc.properties.push_back(
         make_scalar<SpriteAnimator, u32>("current_frame", &SpriteAnimator::current_frame, ValueKind::Int, &defaults));
 
     registry.register_type(std::move(desc));

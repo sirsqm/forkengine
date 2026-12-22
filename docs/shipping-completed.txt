@@ -111,6 +111,7 @@ slice-title-and-menus
 split
 sprite-animation-finish-event
 sprite-animation-speed
+sprite-animator-ping-pong
 sprite2d-flip
 sprite2d-nine-slice
 sprite2d-pivot

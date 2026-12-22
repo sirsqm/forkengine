@@ -10,6 +10,37 @@
 
 namespace fe {
 
+namespace {
+
+// Advances a ping-pong animator by `steps` single-frame moves, flipping the
+// direction at each end. The end cell is visited once per pass: at the last
+// cell the next move turns around instead of repeating it, so a three-frame
+// clip plays 0, 1, 2, 1, 0 rather than 0, 1, 2, 2, 1. `total` must exceed one,
+// which the caller guarantees; it is the count the direction bounces inside.
+u32 advance_ping_pong(SpriteAnimator& animator, u32 steps, u32 total) noexcept {
+    u32 frame = animator.current_frame;
+    bool reverse = animator.reverse;
+    for (u32 i = 0; i < steps; ++i) {
+        if (reverse) {
+            if (frame > 0) {
+                --frame;
+            } else {
+                reverse = false;
+                ++frame;
+            }
+        } else if (frame + 1 < total) {
+            ++frame;
+        } else {
+            reverse = true;
+            --frame;
+        }
+    }
+    animator.reverse = reverse;
+    return frame;
+}
+
+} // namespace
+
 void SpriteAnimationSystem::update(const FrameContext& context, Scene& scene) {
     advanced_ = 0;
     finished_.clear();
@@ -78,17 +109,27 @@ void SpriteAnimationSystem::update(const FrameContext& context, Scene& scene) {
             if (step >= 1.0f) {
                 entry.elapsed -= step;
                 const u32 before = animator.current_frame;
-                u32 frame = animator.current_frame + static_cast<u32>(step);
-                if (animator.loop) {
-                    frame %= total;
-                } else if (frame >= total) {
-                    frame = total - 1;
+                u32 frame = before;
+                if (animator.ping_pong) {
+                    // Bounce inside the clip; the direction carries across
+                    // frames on the component, so a slow frame rate and a
+                    // multi-cell step both land on the same cell as single
+                    // steps would.
+                    frame = advance_ping_pong(animator, static_cast<u32>(step), total);
+                } else {
+                    frame = before + static_cast<u32>(step);
+                    if (animator.loop) {
+                        frame %= total;
+                    } else if (frame >= total) {
+                        frame = total - 1;
+                    }
                 }
                 animator.current_frame = frame;
                 if (frame != before) {
                     ++advanced_;
                 }
-                if (!animator.loop && !entry.finished && frame == total - 1) {
+                // A ping-pong clip bounces forever, so it has no end to report.
+                if (!animator.ping_pong && !animator.loop && !entry.finished && frame == total - 1) {
                     entry.finished = true;
                     finished_.push_back(entry.node);
                 }

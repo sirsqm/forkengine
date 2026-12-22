@@ -101,6 +101,8 @@ void copy_animator(const Node& source_node, Node& destination_node) {
     destination->fps = source->fps;
     destination->playing = source->playing;
     destination->loop = source->loop;
+    destination->ping_pong = source->ping_pong;
+    destination->reverse = source->reverse;
     destination->current_frame = source->current_frame;
 }
 
