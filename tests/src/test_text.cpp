@@ -423,6 +423,97 @@ TEST_CASE("a max width truncates the line and ends it with an ellipsis") {
     }
 }
 
+TEST_CASE("a visible-character count reveals only a prefix of the line") {
+    rhi::Device& device = null_device();
+    auto font = make_font(make_atlas(device));
+
+    // No limit is the default: the whole string is drawn as before.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        auto* label = node->get_component<TextLabel>();
+        CHECK(label->visible_characters == 0);
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        CHECK(instances.size() == 4);
+        CHECK(label->measured_width() == doctest::Approx(2.0f));
+    }
+
+    // A prefix of two draws the first two glyphs, placed exactly where they sat
+    // in the whole line: the pen advances through the kept glyphs only.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        auto* label = node->get_component<TextLabel>();
+        label->visible_characters = 2;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        REQUIRE(instances.size() == 2);
+        // Each glyph is half an em wide, so the second glyph's centre is at the
+        // first advance (0.5) plus half the glyph (0.25).
+        CHECK(translation_x(instances[1].world) == doctest::Approx(0.75f));
+        // The prefix's width is the width it draws, not the whole string's.
+        CHECK(label->measured_width() == doctest::Approx(1.0f));
+    }
+
+    // The width limit is applied to the prefix: two glyphs fit under a limit the
+    // whole four-glyph line would have been cut by, so no ellipsis is drawn.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        auto* label = node->get_component<TextLabel>();
+        label->visible_characters = 2;
+        label->max_width = 1.5f;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        REQUIRE(instances.size() == 2);
+    }
+
+    // Alignment is measured against the prefix, so a centred reveal is centred
+    // by what it draws rather than by the whole line's width.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        auto* label = node->get_component<TextLabel>();
+        label->visible_characters = 2;
+        label->align = TextLabel::Align::Center;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        REQUIRE(instances.size() == 2);
+        // The one-unit prefix starts at -0.5, placing the first glyph's centre at
+        // -0.25; the whole four-glyph line would start at -1.0 and place it at
+        // -0.75.
+        CHECK(translation_x(instances[0].world) == doctest::Approx(-0.25f));
+    }
+
+    // A count at or past the length draws the whole string, so "reveal all" and
+    // the default agree.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "AB");
+        node->get_component<TextLabel>()->visible_characters = 5;
+        std::vector<render::SpriteInstance> instances;
+        render::extract_text(scene, instances);
+        CHECK(instances.size() == 2);
+    }
+
+    // The arena walk draws the same prefix, so revealing needs no separate
+    // handling there.
+    {
+        Scene scene;
+        Node* node = add_label(scene, font, "ABAB");
+        node->get_component<TextLabel>()->visible_characters = 2;
+        std::vector<render::SpriteInstance> expected;
+        render::extract_text(scene, expected);
+        FrameArena arena(4096);
+        std::vector<render::SpriteInstance> storage(expected.size());
+        REQUIRE(render::extract_text_into(arena, scene, storage, 0) == expected.size());
+        for (usize i = 0; i < expected.size(); ++i) {
+            CHECK(storage[i] == expected[i]);
+        }
+    }
+}
+
 TEST_CASE("a newline starts a new line below the first at the same pen X") {
     rhi::Device& device = null_device();
     Scene scene;
@@ -648,4 +739,17 @@ TEST_CASE("the text component is registered for reflection") {
     REQUIRE(max_width != nullptr);
     REQUIRE(max_width->setter(&label, reflect::Value{4.0}));
     CHECK(label.max_width == doctest::Approx(4.0f));
+
+    // The reveal count is authored too, so a saved dialogue keeps the prefix it
+    // was showing.
+    const reflect::Property* visible = nullptr;
+    for (const auto& property : desc->properties) {
+        if (property.name == "visible_characters") {
+            visible = &property;
+            CHECK(property.value_kind == reflect::ValueKind::Int);
+        }
+    }
+    REQUIRE(visible != nullptr);
+    REQUIRE(visible->setter(&label, reflect::Value{static_cast<i64>(3)}));
+    CHECK(label.visible_characters == 3);
 }

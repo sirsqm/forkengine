@@ -121,6 +121,7 @@ text-label
 text-label-max-width-ellipsis
 text-label-multiline
 text-label-tracking
+text-label-visible-characters
 tilemap-animated-tiles
 tilemap-collision
 tilemap-layer-offset

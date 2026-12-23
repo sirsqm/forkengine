@@ -94,6 +94,15 @@ public:
     // no marker.
     static constexpr char kEllipsisGlyph = '.';
 
+    // How many leading source bytes of `text` to draw. Zero (the default) draws
+    // the whole string, so an existing label is unchanged; a positive value
+    // reveals a prefix, which is what lets a dialogue box type its line out one
+    // character at a time without rebuilding the string and losing the authored
+    // text. The count covers `text` including a `\n`, and the prefix is laid out
+    // exactly as if it were the whole string: alignment and `max_width` apply to
+    // it, so a revealed line is placed by the width it actually draws.
+    i32 visible_characters = 0;
+
     // Render order within the 2D pass, on the same scale as Sprite2D::layer, so
     // a HUD draws over the game and under a menu.
     i32 layer = 0;
@@ -113,6 +122,12 @@ public:
         bool truncated = false;
         f32 width = 0.0f;
     };
+
+    // The part of `text` that is drawn: the whole string, or the leading
+    // `visible_characters` bytes of it when that is positive. Layout and
+    // `measured_width()` both start here, so what a label reports is what it
+    // draws.
+    [[nodiscard]] std::string_view visible_text() const noexcept;
 
     // The width of one line in world units at `size`, including the tracking
     // between its glyphs, or 0 with no font. Alignment and measurement both go

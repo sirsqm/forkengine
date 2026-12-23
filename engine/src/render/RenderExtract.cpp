@@ -353,7 +353,9 @@ void layout_label(const TextLabel& label, const Mat4& node_world, const Font& fo
                   Emit&& emit) {
     const f32 line_step = label.size * label.line_height;
     f32 baseline = 0.0f;
-    std::string_view rest{label.text};
+    // A label revealing a prefix lays out that prefix as if it were the whole
+    // string, so alignment and the width limit both see what is drawn.
+    std::string_view rest = label.visible_text();
     for (;;) {
         const usize break_at = rest.find('\n');
         const std::string_view line = rest.substr(0, break_at);

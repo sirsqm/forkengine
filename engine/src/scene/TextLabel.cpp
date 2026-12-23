@@ -8,6 +8,14 @@
 
 namespace fe {
 
+std::string_view TextLabel::visible_text() const noexcept {
+    const std::string_view whole{text};
+    if (visible_characters <= 0 || static_cast<usize>(visible_characters) >= whole.size()) {
+        return whole;
+    }
+    return whole.substr(0, static_cast<usize>(visible_characters));
+}
+
 f32 TextLabel::line_width(std::string_view line) const noexcept {
     const auto* as_font = dynamic_cast<const Font*>(font.get());
     if (as_font == nullptr) {
@@ -66,7 +74,7 @@ f32 TextLabel::measured_width() const noexcept {
     // Measuring the fitted line is what makes a truncated label report the width
     // it actually draws rather than the width of text it dropped.
     f32 widest = 0.0f;
-    std::string_view rest{text};
+    std::string_view rest = visible_text();
     for (;;) {
         const usize break_at = rest.find('\n');
         widest = std::max(widest, fit_line(rest.substr(0, break_at)).width);
