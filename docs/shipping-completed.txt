@@ -123,6 +123,7 @@ text-label-multiline
 text-label-tracking
 text-label-visible-characters
 tilemap-animated-tiles
+tilemap-animation-pause
 tilemap-collision
 tilemap-layer-offset
 tilemap-tile-flip

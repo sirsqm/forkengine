@@ -139,6 +139,12 @@ public:
     // the first frame.
     f32 animation_time = 0.0f;
 
+    // Whether update() advances animation_time. False freezes every animated
+    // tile where playback currently is, for a menu or a hit-stop; setting it
+    // true again resumes from that frame because the clock was never reset.
+    // Like animation_time it is runtime state, not serialized.
+    bool animation_playing = true;
+
     [[nodiscard]] bool has_texture() const noexcept { return texture != nullptr; }
 
     // Total cells the grid describes.

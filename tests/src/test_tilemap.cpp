@@ -744,6 +744,53 @@ TEST_CASE("a non-positive update does not move the clock") {
     CHECK(map.animation_time == doctest::Approx(before));
 }
 
+TEST_CASE("a paused tilemap holds its drawn frame and resumes where it stopped") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 64, 32);
+
+    Scene scene;
+    Node* node = scene.create_node("Water");
+    auto* map = node->add_component<Tilemap>();
+    map->texture = texture;
+    map->columns = 4;
+    map->rows = 2;
+    map->resize(1, 1, 3);
+    map->animations.push_back(Tilemap::TileAnimation{3, {3, 5, 6, 7}, 10.0f});
+
+    CHECK(map->animation_playing);
+
+    map->update(0.15f); // 1.5 frames in: holds the second frame.
+    const f32 stopped = map->animation_time;
+    const Vec4 frame1 = map->tile_uv(5);
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv.x == doctest::Approx(frame1.x));
+    CHECK(instances[0].uv.y == doctest::Approx(frame1.y));
+
+    map->animation_playing = false;
+    map->update(0.3f); // Twice as long as the run that got here.
+    CHECK(map->animation_time == doctest::Approx(stopped));
+    instances.clear();
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv.x == doctest::Approx(frame1.x));
+    CHECK(instances[0].uv.y == doctest::Approx(frame1.y));
+
+    map->animation_playing = true;
+    map->update(0.05f); // 0.2 s total: the third frame, not the fifth.
+    CHECK(map->animation_time == doctest::Approx(stopped + 0.05f));
+    CHECK(map->animated_tile(3) == 6);
+    instances.clear();
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv.x == doctest::Approx(map->tile_uv(6).x));
+    CHECK(instances[0].uv.y == doctest::Approx(map->tile_uv(6).y));
+}
+
 TEST_CASE("extracting an animated tile draws the frame the clock has reached") {
     auto created = rhi::create_null_device();
     REQUIRE(created.ok());

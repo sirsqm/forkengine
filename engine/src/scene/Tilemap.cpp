@@ -106,7 +106,7 @@ Vec4 Tilemap::tile_uv(i32 tile) const noexcept {
 }
 
 void Tilemap::update(f32 delta_time) noexcept {
-    if (delta_time > 0.0f) {
+    if (animation_playing && delta_time > 0.0f) {
         animation_time += delta_time;
     }
 }
