@@ -890,17 +890,79 @@ void append_ui_element(const ui::UiResolved& resolved, Sink&& sink) noexcept {
     if (element.texture != nullptr && !box.empty()) {
         const auto* texture = dynamic_cast<const Texture2D*>(element.texture.get());
         if (texture != nullptr) {
-            SpriteInstance instance;
-            instance.texture = &texture->texture();
-            instance.ui = &element;
-            instance.world = ui_world(center);
-            instance.size = box.size;
-            instance.uv = element.texture_uv;
-            instance.color = with_opacity(element.texture_color);
-            instance.layer = resolved.layer;
-            instance.clip = clip;
-            instance.has_clip = has_clip;
-            sink(instance);
+            const f32 left = std::max(element.nine_slice_border.x, 0.0f);
+            const f32 bottom = std::max(element.nine_slice_border.y, 0.0f);
+            const f32 right = std::max(element.nine_slice_border.z, 0.0f);
+            const f32 top = std::max(element.nine_slice_border.w, 0.0f);
+            const bool bordered = (left > 0.0f || bottom > 0.0f || right > 0.0f || top > 0.0f) && box.size.x > 0.0f &&
+                                  box.size.y > 0.0f && texture->width() > 0 && texture->height() > 0;
+            if (!bordered) {
+                SpriteInstance instance;
+                instance.texture = &texture->texture();
+                instance.ui = &element;
+                instance.world = ui_world(center);
+                instance.size = box.size;
+                instance.uv = element.texture_uv;
+                instance.color = with_opacity(element.texture_color);
+                instance.layer = resolved.layer;
+                instance.clip = clip;
+                instance.has_clip = has_clip;
+                sink(instance);
+            } else {
+                // Nine quads: the four corners keep their authored texel size and
+                // the edges and centre stretch between them. The box is in
+                // top-left-origin, +Y-down UI space, so the top inset is measured
+                // from the top edge and the bottom inset from the bottom edge.
+                // Clamping keeps a middle piece from inverting when the box is
+                // smaller than its border; the corners then take what fits.
+                const f32 tex_w = static_cast<f32>(texture->width());
+                const f32 tex_h = static_cast<f32>(texture->height());
+                const Vec4 uv = element.texture_uv;
+
+                std::array<f32, 4> xs{box.position.x, box.position.x + left, box.position.x + box.size.x - right,
+                                      box.position.x + box.size.x};
+                xs[1] = std::min(xs[1], xs[3]);
+                xs[2] = std::max(xs[2], xs[1]);
+                std::array<f32, 4> ys{box.position.y, box.position.y + top, box.position.y + box.size.y - bottom,
+                                      box.position.y + box.size.y};
+                ys[1] = std::min(ys[1], ys[3]);
+                ys[2] = std::max(ys[2], ys[1]);
+
+                // The border is in texture texels, so the fraction is taken over
+                // the authored rect's own texel span rather than the whole
+                // texture: an element sampling an atlas cell slices that cell.
+                const auto u_at = [&](f32 fraction) { return uv.x + (uv.z - uv.x) * fraction; };
+                const auto v_at = [&](f32 fraction) { return uv.y + (uv.w - uv.y) * fraction; };
+                const f32 u_span = std::abs(uv.z - uv.x) * tex_w;
+                const f32 v_span = std::abs(uv.w - uv.y) * tex_h;
+                const auto u_fraction = [u_span](f32 texels) {
+                    return u_span > 0.0f ? std::clamp(texels / u_span, 0.0f, 1.0f) : 0.0f;
+                };
+                const auto v_fraction = [v_span](f32 texels) {
+                    return v_span > 0.0f ? std::clamp(texels / v_span, 0.0f, 1.0f) : 0.0f;
+                };
+                const std::array<f32, 4> us{u_at(0.0f), u_at(u_fraction(left)), u_at(1.0f - u_fraction(right)),
+                                            u_at(1.0f)};
+                const std::array<f32, 4> vs{v_at(0.0f), v_at(v_fraction(top)), v_at(1.0f - v_fraction(bottom)),
+                                            v_at(1.0f)};
+
+                for (usize row = 0; row < 3; ++row) {
+                    for (usize column = 0; column < 3; ++column) {
+                        SpriteInstance instance;
+                        instance.texture = &texture->texture();
+                        instance.ui = &element;
+                        const Vec2 piece_centre{(xs[column] + xs[column + 1]) * 0.5f, (ys[row] + ys[row + 1]) * 0.5f};
+                        instance.world = ui_world(piece_centre);
+                        instance.size = Vec2{xs[column + 1] - xs[column], ys[row + 1] - ys[row]};
+                        instance.uv = Vec4{us[column], vs[row], us[column + 1], vs[row + 1]};
+                        instance.color = with_opacity(element.texture_color);
+                        instance.layer = resolved.layer;
+                        instance.clip = clip;
+                        instance.has_clip = has_clip;
+                        sink(instance);
+                    }
+                }
+            }
         }
     }
 
@@ -1036,7 +1098,11 @@ usize ui_instance_bound(const Scene& scene) {
     scene.for_each_node([&](Node& node) {
         const auto* element = node.get_component<ui::UiElement>();
         if (element != nullptr) {
-            bound += 2; // The fill and the texture.
+            // The fill, then the texture layer: one quad, or nine for a
+            // nine-slice border. Over-counting an absent layer is safe.
+            const Vec4& border = element->nine_slice_border;
+            const bool bordered = border.x > 0.0f || border.y > 0.0f || border.z > 0.0f || border.w > 0.0f;
+            bound += bordered ? 10 : 2;
             bound += element->text.size();
         }
     });

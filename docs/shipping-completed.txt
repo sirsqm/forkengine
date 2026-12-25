@@ -131,6 +131,7 @@ touch-fullscreen-prompt
 touch-gesture-regions
 touch-input-actions
 two-axis-blend-space
+ui-element-nine-slice
 ui-element-opacity
 ui-element-rotation
 ui-focus-navigation

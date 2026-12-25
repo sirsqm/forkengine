@@ -257,6 +257,60 @@ TEST_CASE("a texture extracts a textured quad over the fill") {
     CHECK(instances[1].texture == &static_cast<const Texture2D*>(element->texture.get())->texture());
 }
 
+TEST_CASE("a nine-slice UI texture emits nine quads and keeps its corner texels unscaled") {
+    rhi::Device& device = null_device();
+    Scene scene;
+    Node* canvas_node = add_canvas(scene);
+    Node* element_node = add_element(canvas_node, "Panel", ui::UiSize::fixed(64.0f), ui::UiSize::fixed(64.0f));
+    auto* element = element_node->get_component<ui::UiElement>();
+    element->texture = make_texture(device, 32);
+    element->nine_slice_border = Vec4{8.0f, 8.0f, 8.0f, 8.0f};
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_ui(scene, 1280, 720, instances);
+
+    REQUIRE(instances.size() == 9);
+    for (const auto& instance : instances) {
+        CHECK(instance.texture == &static_cast<const Texture2D*>(element->texture.get())->texture());
+    }
+
+    // Row-major from the top-left of the box: corner, edge, corner. The four
+    // corners keep the authored 8x8 texel size; the edges and centre stretch.
+    CHECK(instances[0].size == Vec2{8.0f, 8.0f});
+    CHECK(instances[1].size == Vec2{48.0f, 8.0f});
+    CHECK(instances[2].size == Vec2{8.0f, 8.0f});
+    CHECK(instances[3].size == Vec2{8.0f, 48.0f});
+    CHECK(instances[4].size == Vec2{48.0f, 48.0f});
+    CHECK(instances[5].size == Vec2{8.0f, 48.0f});
+    CHECK(instances[6].size == Vec2{8.0f, 8.0f});
+    CHECK(instances[7].size == Vec2{48.0f, 8.0f});
+    CHECK(instances[8].size == Vec2{8.0f, 8.0f});
+
+    // The border is 8 of the texture's 32 texels, so each corner samples a
+    // quarter of the source on each axis and the centre the middle half.
+    CHECK(instances[0].uv == Vec4{0.0f, 0.0f, 0.25f, 0.25f});
+    CHECK(instances[4].uv == Vec4{0.25f, 0.25f, 0.75f, 0.75f});
+    CHECK(instances[8].uv == Vec4{0.75f, 0.75f, 1.0f, 1.0f});
+
+    CHECK(render::ui_instance_bound(scene) >= 9);
+}
+
+TEST_CASE("a UI texture with no nine-slice border stays one stretched quad") {
+    rhi::Device& device = null_device();
+    Scene scene;
+    Node* canvas_node = add_canvas(scene);
+    Node* element_node = add_element(canvas_node, "Panel", ui::UiSize::fixed(64.0f), ui::UiSize::fixed(64.0f));
+    auto* element = element_node->get_component<ui::UiElement>();
+    element->texture = make_texture(device, 32);
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_ui(scene, 1280, 720, instances);
+
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].size == Vec2{64.0f, 64.0f});
+    CHECK(instances[0].uv == Vec4{0.0f, 0.0f, 1.0f, 1.0f});
+}
+
 TEST_CASE("text extracts one quad per inked glyph") {
     rhi::Device& device = null_device();
     Scene scene;

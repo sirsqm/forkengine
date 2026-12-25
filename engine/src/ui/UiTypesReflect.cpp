@@ -181,6 +181,8 @@ void register_ui_element(Registry& registry) {
         make_vector_group<UiElement, Vec4>("texture_uv", &UiElement::texture_uv, "Vec4", {"u0", "v0", "u1", "v1"}));
     desc.properties.push_back(with_color(
         make_vector_group<UiElement, Vec4>("texture_color", &UiElement::texture_color, "Vec4", {"r", "g", "b", "a"})));
+    desc.properties.push_back(make_vector_group<UiElement, Vec4>("nine_slice_border", &UiElement::nine_slice_border,
+                                                                 "Vec4", {"left", "bottom", "right", "top"}));
     desc.properties.push_back(
         make_scalar<UiElement, std::string>("text", &UiElement::text, ValueKind::String, &defaults));
     desc.properties.push_back(make_font_ref("font", &UiElement::font));

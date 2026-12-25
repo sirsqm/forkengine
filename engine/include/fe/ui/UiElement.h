@@ -138,6 +138,17 @@ public:
     // Tint multiplied with the sampled texel.
     Vec4 texture_color{1.0f, 1.0f, 1.0f, 1.0f};
 
+    // Nine-slice border insets for the texture layer, in texels:
+    // (left, bottom, right, top). A panel texture stretched over a growing box
+    // would stretch its border and outline with it; with a border set, extraction
+    // emits nine texture quads instead, so the four corners keep their authored
+    // texel size while the edges and centre stretch between them. Zero on every
+    // axis (the default) leaves the single stretched texture quad exactly as
+    // before. The insets are measured in the texture, not the element's box, so
+    // growing the element changes the middle and leaves the corners at their
+    // source pixel size.
+    Vec4 nine_slice_border{0.0f, 0.0f, 0.0f, 0.0f};
+
     // --- Appearance: text --------------------------------------------------
     // A single line of text drawn inside the element's box. Empty draws nothing.
     std::string text;
