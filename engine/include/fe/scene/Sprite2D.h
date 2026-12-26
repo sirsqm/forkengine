@@ -50,6 +50,14 @@ public:
     bool flip_x = false;
     bool flip_y = false;
 
+    // UV rotation in quarter turns (0-3), applied to `uv` during extraction.
+    // One turn rotates the sub-rectangle about its own centre, so its U and V
+    // spans swap; two turns restore the region and three is the opposite odd
+    // turn. The default zero leaves the rectangle byte-for-byte unchanged, so an
+    // existing sprite is unaffected. Values outside 0-3 wrap by four, which makes
+    // four turns the identity.
+    u32 uv_rotation = 0;
+
     // Nine-slice border insets, in texels: (left, bottom, right, top). A panel
     // that grows by scaling its quad would stretch its border and outline with
     // it; with a border set, extraction emits nine quads instead, so the four

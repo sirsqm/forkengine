@@ -239,6 +239,14 @@ struct ParticleInstance {
 // it saves (ADR-0017: a change that cannot show a win does not land).
 void extract_sprites(const Scene& scene, std::vector<SpriteInstance>& out, JobSystem* jobs = nullptr);
 
+// Rotates a normalised UV sub-rectangle by `quarter_turns` about its own centre.
+// The four corners of the rectangle are rotated as points and the result is
+// returned as the axis-aligned rectangle that bounds them: a quarter turn swaps
+// the U and V spans, and a half turn reproduces the authored rectangle. The
+// modulo-four convention makes zero and four turns the identity, which is what
+// lets a sprite keep its authored rectangle exactly when it does not rotate.
+[[nodiscard]] Vec4 rotate_uv_rectangle(const Vec4& uv, u32 quarter_turns) noexcept;
+
 // Appends every non-empty tile of every `Tilemap` in `scene` to `out`. Unlike
 // extract_sprites this does *not* clear: a tilemap and the sprites above it
 // belong in one array so the layer sort orders them together. Pass an array

@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <string_view>
 
 namespace fe::render {
@@ -88,10 +89,11 @@ void expand_to_world_aabb(const Vec3& local_min, const Vec3& local_max, const Ma
     base.world = node.world_matrix() *
                  Mat4::translation(Vec3{(0.5f - sprite->pivot.x) * size.x, (0.5f - sprite->pivot.y) * size.y, 0.0f});
     base.size = size;
-    // A flipped sprite samples the same sub-rectangle mirrored about its centre:
-    // swapping the U endpoints mirrors horizontally, the V endpoints vertically,
-    // and both mirrors both. The quad is untouched, so only the sampling changes.
-    base.uv = sprite->uv;
+    // The authored sub-rectangle, turned by the sprite's quarter-turn count.
+    // Flips then mirror that rectangle: swapping the U endpoints mirrors
+    // horizontally, the V endpoints vertically, and both mirrors both. The quad
+    // is untouched, so only the sampling changes.
+    base.uv = rotate_uv_rectangle(sprite->uv, sprite->uv_rotation);
     if (sprite->flip_x) {
         std::swap(base.uv.x, base.uv.z);
     }
@@ -431,6 +433,38 @@ void concatenate(std::vector<Instance>& out, const std::vector<std::vector<Insta
 }
 
 } // namespace
+
+Vec4 rotate_uv_rectangle(const Vec4& uv, u32 quarter_turns) noexcept {
+    const u32 turns = quarter_turns % 4u;
+    if (turns == 0) {
+        return uv;
+    }
+
+    const f32 centre_u = (uv.x + uv.z) * 0.5f;
+    const f32 centre_v = (uv.y + uv.w) * 0.5f;
+    // Corners in (left, top, right, bottom) order: top-left, top-right,
+    // bottom-right, bottom-left. Rotating each about the centre and taking the
+    // bounds gives the axis-aligned rectangle the turn produces.
+    const std::array<Vec2, 4> corners{Vec2{uv.x, uv.y}, Vec2{uv.z, uv.y}, Vec2{uv.z, uv.w}, Vec2{uv.x, uv.w}};
+    f32 min_u = std::numeric_limits<f32>::max();
+    f32 max_u = std::numeric_limits<f32>::lowest();
+    f32 min_v = std::numeric_limits<f32>::max();
+    f32 max_v = std::numeric_limits<f32>::lowest();
+    for (const Vec2& corner : corners) {
+        f32 du = corner.x - centre_u;
+        f32 dv = corner.y - centre_v;
+        for (u32 turn = 0; turn < turns; ++turn) {
+            const f32 next_du = -dv;
+            dv = du;
+            du = next_du;
+        }
+        min_u = std::min(min_u, centre_u + du);
+        max_u = std::max(max_u, centre_u + du);
+        min_v = std::min(min_v, centre_v + dv);
+        max_v = std::max(max_v, centre_v + dv);
+    }
+    return Vec4{min_u, min_v, max_u, max_v};
+}
 
 void extract_sprites(const Scene& scene, std::vector<SpriteInstance>& out, JobSystem* jobs) {
     out.clear();

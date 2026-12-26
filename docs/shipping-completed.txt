@@ -115,6 +115,7 @@ sprite-animator-ping-pong
 sprite2d-flip
 sprite2d-nine-slice
 sprite2d-pivot
+sprite2d-uv-rotation
 stacked-additive-layers
 suspend-resume
 text-label

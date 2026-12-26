@@ -43,6 +43,8 @@ void register_sprite2d(Registry& registry) {
     desc.properties.push_back(make_vector_group<Sprite2D, Vec4>("uv", &Sprite2D::uv, "Vec4", {"u0", "v0", "u1", "v1"}));
     desc.properties.push_back(make_scalar<Sprite2D, bool>("flip_x", &Sprite2D::flip_x, ValueKind::Bool, &defaults));
     desc.properties.push_back(make_scalar<Sprite2D, bool>("flip_y", &Sprite2D::flip_y, ValueKind::Bool, &defaults));
+    desc.properties.push_back(with_range(
+        make_scalar<Sprite2D, u32>("uv_rotation", &Sprite2D::uv_rotation, ValueKind::Int, &defaults), 0.0, 3.0, 1.0));
     desc.properties.push_back(make_vector_group<Sprite2D, Vec4>("nine_slice_border", &Sprite2D::nine_slice_border,
                                                                 "Vec4", {"left", "bottom", "right", "top"}));
     desc.properties.push_back(make_scalar<Sprite2D, i32>("layer", &Sprite2D::layer, ValueKind::Int, &defaults));

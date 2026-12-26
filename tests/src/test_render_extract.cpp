@@ -29,6 +29,7 @@
 #include "fe/scene3d/DirectionalLight3D.h"
 #include "fe/scene3d/MeshRenderer3D.h"
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -177,6 +178,86 @@ TEST_CASE("a flipped sprite mirrors its uv sub-rectangle and keeps the quad") {
     // Mirroring the sampling must not move or resize the quad.
     CHECK(instances[0].world == world);
     CHECK(instances[0].size == Vec2{8.0f, 8.0f});
+}
+
+TEST_CASE("a sprite's uv rotation turns its uv rectangle a quarter at a time") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 8, 8);
+
+    Scene scene;
+    scene.create_node("Camera")->add_component<Camera2D>();
+    Node* node = scene.create_node("Sprite");
+    auto* sprite = node->add_component<Sprite2D>();
+    sprite->texture = texture;
+    sprite->size = Vec2{8.0f, 8.0f};
+
+    // An asymmetric rectangle whose centre and corners are exact in binary, so
+    // the four-turn check can compare exactly rather than approximately.
+    const Vec4 authored{0.25f, 0.25f, 0.75f, 0.5f};
+    sprite->uv = authored;
+
+    renderer2d::Renderer2D renderer;
+    REQUIRE(renderer.initialize(device).ok());
+
+    std::vector<render::SpriteInstance> instances;
+
+    // Corners in (left, top, right, bottom) order, the same order the renderer
+    // reads them in.
+    const auto corners = [](const Vec4& rect) {
+        return std::array<Vec2, 4>{Vec2{rect.x, rect.y}, Vec2{rect.z, rect.y}, Vec2{rect.z, rect.w},
+                                   Vec2{rect.x, rect.w}};
+    };
+    const f32 centre_u = (authored.x + authored.z) * 0.5f;
+    const f32 centre_v = (authored.y + authored.w) * 0.5f;
+    const auto rotated = [&](Vec2 point, u32 turns) {
+        f32 du = point.x - centre_u;
+        f32 dv = point.y - centre_v;
+        for (u32 turn = 0; turn < turns; ++turn) {
+            const f32 next_du = -dv;
+            dv = du;
+            du = next_du;
+        }
+        return Vec2{centre_u + du, centre_v + dv};
+    };
+
+    // Zero turns is the authored rectangle, byte for byte.
+    sprite->uv_rotation = 0;
+    renderer.extract(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv == authored);
+
+    // Each quarter turn rotates every corner onto the next corner of the
+    // rectangle extraction produced.
+    const auto authored_corners = corners(authored);
+    for (u32 turns = 1; turns <= 3; ++turns) {
+        sprite->uv_rotation = turns;
+        instances.clear();
+        renderer.extract(scene, instances);
+        REQUIRE(instances.size() == 1);
+        if (turns == 1) {
+            CHECK(instances[0].uv == Vec4{0.375f, 0.125f, 0.625f, 0.625f});
+        } else if (turns == 2) {
+            CHECK(instances[0].uv == authored);
+        } else {
+            CHECK(instances[0].uv == Vec4{0.375f, 0.125f, 0.625f, 0.625f});
+        }
+        const auto result = corners(instances[0].uv);
+        for (usize i = 0; i < 4; ++i) {
+            const Vec2 expected = rotated(authored_corners[i], turns);
+            const Vec2& actual = result[(i + static_cast<usize>(turns)) % 4];
+            CHECK(actual.x == doctest::Approx(expected.x));
+            CHECK(actual.y == doctest::Approx(expected.y));
+        }
+    }
+
+    // Four turns reproduce the authored rectangle exactly.
+    sprite->uv_rotation = 4;
+    instances.clear();
+    renderer.extract(scene, instances);
+    REQUIRE(instances.size() == 1);
+    CHECK(instances[0].uv == authored);
 }
 
 TEST_CASE("a sprite pivot anchors the quad to the node origin") {

@@ -191,6 +191,22 @@ TEST_CASE("a sprite's pivot survives a round trip") {
     CHECK(reloaded->pivot == Vec2{0.0f, 1.0f});
 }
 
+TEST_CASE("a sprite's uv rotation survives a round trip") {
+    Scene original;
+    auto* sprite = original.create_node("Thing")->add_component<Sprite2D>();
+    sprite->uv_rotation = 2;
+
+    auto text = serialization::scene::to_json(original);
+    REQUIRE(text);
+
+    Scene restored;
+    REQUIRE_FALSE(serialization::scene::from_json(text.value(), restored));
+
+    const auto* reloaded = restored.find_node_by_name("Thing")->get_component<Sprite2D>();
+    REQUIRE(reloaded != nullptr);
+    CHECK(reloaded->uv_rotation == 2u);
+}
+
 TEST_CASE("a node's tag survives a round trip") {
     Scene original;
     original.create_node("Tagged")->set_tag("enemy");
