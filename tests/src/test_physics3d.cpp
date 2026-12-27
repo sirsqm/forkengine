@@ -1476,3 +1476,97 @@ TEST_CASE("a 3D world-point impulse spins the body like the equivalent offset") 
     CHECK(body->velocity.y == doctest::Approx(4.0f).epsilon(0.01));
     CHECK(body->angular_velocity.z == doctest::Approx(4.0f).epsilon(0.01));
 }
+
+// ---------------------------------------------------------------------------
+// The linear speed limit: the 3D counterpart of RigidBody2D::max_speed.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("a 3D body launched past its speed limit ends the step at the limit") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics3d::RigidBody3D>();
+    body->affected_by_gravity = false;
+    body->velocity = Vec3{100.0f, 0.0f, 0.0f};
+    body->max_speed = 10.0f;
+
+    physics3d::Physics3DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->velocity.x == doctest::Approx(10.0f));
+    CHECK(body->velocity.y == doctest::Approx(0.0f));
+    CHECK(body->velocity.z == doctest::Approx(0.0f));
+    CHECK(body->velocity.length() == doctest::Approx(10.0f));
+    // The position step used the clamped speed, so the body moved 10/60 units,
+    // not 100/60.
+    CHECK(node->transform().position.x == doctest::Approx(10.0f / 60.0f));
+}
+
+TEST_CASE("a 3D body below its speed limit is untouched and keeps its direction") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics3d::RigidBody3D>();
+    body->affected_by_gravity = false;
+    body->velocity = Vec3{3.0f, 4.0f, 0.0f}; // speed 5
+    body->max_speed = 10.0f;
+
+    physics3d::Physics3DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->velocity.x == doctest::Approx(3.0f));
+    CHECK(body->velocity.y == doctest::Approx(4.0f));
+    CHECK(body->velocity.z == doctest::Approx(0.0f));
+}
+
+TEST_CASE("a 3D speed limit preserves direction and a zero limit disables the clamp") {
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics3d::RigidBody3D>();
+        body->affected_by_gravity = false;
+        body->velocity = Vec3{30.0f, 40.0f, 0.0f}; // speed 50, direction (0.6, 0.8)
+        body->max_speed = 5.0f;
+
+        physics3d::Physics3DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->velocity.x == doctest::Approx(3.0f));
+        CHECK(body->velocity.y == doctest::Approx(4.0f));
+    }
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics3d::RigidBody3D>();
+        body->affected_by_gravity = false;
+        body->velocity = Vec3{30.0f, 40.0f, 0.0f};
+        // max_speed keeps its default of zero, which means "no limit".
+        CHECK(body->max_speed == doctest::Approx(0.0f));
+
+        physics3d::Physics3DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->velocity.x == doctest::Approx(30.0f));
+        CHECK(body->velocity.y == doctest::Approx(40.0f));
+    }
+}
+
+TEST_CASE("a 3D speed limit round-trips through the serializer") {
+    reflect::register_builtin_types();
+    reflect::register_physics3d_types();
+
+    Scene scene;
+    Node* node = scene.create_node("Capped");
+    auto* body = node->add_component<physics3d::RigidBody3D>();
+    body->max_speed = 12.5f;
+
+    auto json = serialization::scene::to_json(scene);
+    REQUIRE(json);
+
+    Scene loaded;
+    REQUIRE_FALSE(serialization::scene::from_json(json.value(), loaded));
+
+    Node* loaded_node = loaded.find_node_by_name("Capped");
+    REQUIRE(loaded_node != nullptr);
+    const auto* loaded_body = loaded_node->get_component<physics3d::RigidBody3D>();
+    REQUIRE(loaded_body != nullptr);
+    CHECK(loaded_body->max_speed == doctest::Approx(12.5f));
+}

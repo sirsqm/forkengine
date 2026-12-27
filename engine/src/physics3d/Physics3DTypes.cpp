@@ -104,6 +104,8 @@ void register_rigid_body3d(Registry& registry) {
         "linear_damping", &physics3d::RigidBody3D::linear_damping, ValueKind::Float, &defaults));
     desc.properties.push_back(make_scalar<physics3d::RigidBody3D, f32>(
         "angular_damping", &physics3d::RigidBody3D::angular_damping, ValueKind::Float, &defaults));
+    desc.properties.push_back(make_scalar<physics3d::RigidBody3D, f32>("max_speed", &physics3d::RigidBody3D::max_speed,
+                                                                       ValueKind::Float, &defaults));
     desc.properties.push_back(make_scalar<physics3d::RigidBody3D, bool>("kinematic", &physics3d::RigidBody3D::kinematic,
                                                                         ValueKind::Bool, &defaults));
     desc.properties.push_back(make_scalar<physics3d::RigidBody3D, bool>(

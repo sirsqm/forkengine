@@ -80,6 +80,14 @@ public:
     // counterpart of linear_damping.
     f32 angular_damping = 0.0f;
 
+    // Maximum linear speed in world units per second. Zero (the default)
+    // disables the clamp, so a body authored before this field behaves exactly
+    // as it did. A positive value caps the velocity's magnitude after forces and
+    // impulses have been integrated while keeping its direction, which stops a
+    // stack of impulses or a bad script from flinging the body across the level
+    // in one step. Angular velocity is not affected.
+    f32 max_speed = 0.0f;
+
     // When false the body keeps its collider (so others collide with it) but is
     // never moved. Set automatically for a body with non-positive mass, and useful
     // to freeze a body without removing its components.

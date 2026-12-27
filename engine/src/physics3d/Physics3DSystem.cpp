@@ -33,6 +33,19 @@ constexpr f32 kPenetrationSlop = 0.005f;
     return std::clamp(value, 0.0f, 1.0f);
 }
 
+// Caps a velocity's magnitude at `max_speed`, preserving its direction. A
+// non-positive limit disables the clamp, so the default leaves the value
+// untouched. A zero velocity has no direction to scale and stays zero.
+void clamp_speed(Vec3& velocity, f32 max_speed) noexcept {
+    if (max_speed <= 0.0f) {
+        return;
+    }
+    const f32 speed = velocity.length();
+    if (speed > max_speed) {
+        velocity = velocity * (max_speed / speed);
+    }
+}
+
 // Solves `count` translation rows: a velocity impulse plus a positional
 // correction along each row. Shared by the distance, revolute, fixed and
 // prismatic joints, whose first rows all remove translational error the same
@@ -417,6 +430,10 @@ void Physics3DSystem::update(const FrameContext& context, Scene& scene) {
         if (angular_damping > 0.0f) {
             entry.angular_velocity = entry.angular_velocity * std::max(0.0f, 1.0f - angular_damping * delta_time);
         }
+        // The speed limit is applied to the integrated velocity, before the
+        // position step, so a body that was launched too fast cannot tunnel in
+        // this frame. The direction is preserved; only the magnitude shrinks.
+        clamp_speed(entry.velocity, entry.body->max_speed);
     }
 
     // Integrate position from the updated velocities, and orientation from the
@@ -702,6 +719,9 @@ void Physics3DSystem::update(const FrameContext& context, Scene& scene) {
             entry.body->angular_velocity = Vec3{};
             continue;
         }
+        // Contacts can add speed after the integration-time clamp, so apply it
+        // once more before publishing the velocity the step ends with.
+        clamp_speed(entry.velocity, entry.body->max_speed);
         entry.body->velocity = entry.velocity;
         entry.body->angular_velocity = entry.angular_velocity;
         Node* node = entry.node;
