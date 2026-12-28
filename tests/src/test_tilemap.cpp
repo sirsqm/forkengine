@@ -901,6 +901,52 @@ TEST_CASE("tile animations round-trip through the grid document") {
     CHECK(restored.animation_time == 0.0f);
 }
 
+TEST_CASE("an animation's playback rate scales how far its frame advances") {
+    Tilemap map;
+    const std::vector<i32> frames{10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+    map.animations.push_back(Tilemap::TileAnimation{3, frames, 10.0f, 0.5f});
+    map.animations.push_back(Tilemap::TileAnimation{4, frames, 10.0f, 1.0f});
+    map.animations.push_back(Tilemap::TileAnimation{5, frames, 10.0f, 2.0f});
+
+    map.update(0.4f); // Four frames at the authored rate.
+    CHECK(map.animated_tile(3) == frames[2]);
+    CHECK(map.animated_tile(4) == frames[4]);
+    CHECK(map.animated_tile(5) == frames[8]);
+}
+
+TEST_CASE("a zero playback rate holds one animation while the others advance") {
+    Tilemap map;
+    map.animations.push_back(Tilemap::TileAnimation{3, {3, 5, 6, 7}, 10.0f});
+    map.animations.push_back(Tilemap::TileAnimation{4, {4, 8, 9, 10}, 10.0f});
+
+    map.update(0.25f); // 2.5 frames in.
+    CHECK(map.animated_tile(3) == 6);
+    CHECK(map.animated_tile(4) == 9);
+
+    map.animations[0].playback_rate = 0.0f;
+    map.update(0.5f);                  // Twice as long again.
+    CHECK(map.animated_tile(3) == 6);  // Held where it was.
+    CHECK(map.animated_tile(4) == 10); // 7.5 frames in on four frames wraps.
+}
+
+TEST_CASE("a playback rate round-trips and is omitted at the default") {
+    Tilemap original;
+    original.resize(1, 1, 3);
+    original.animations.push_back(Tilemap::TileAnimation{3, {3, 5}, 6.0f, 0.25f});
+    const std::string text = original.to_json();
+    CHECK(text.find("\"rate\"") != std::string::npos);
+
+    Tilemap restored;
+    REQUIRE(restored.from_json(text));
+    REQUIRE(restored.animations.size() == 1);
+    CHECK(restored.animations[0].playback_rate == doctest::Approx(0.25f));
+
+    Tilemap defaulted;
+    defaulted.resize(1, 1, 3);
+    defaulted.animations.push_back(Tilemap::TileAnimation{3, {3, 5}, 6.0f});
+    CHECK(defaulted.to_json().find("\"rate\"") == std::string::npos);
+}
+
 TEST_CASE("a grid with no animations keeps the document shape it had") {
     Tilemap map;
     map.resize(1, 1, 0);

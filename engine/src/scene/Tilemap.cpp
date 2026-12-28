@@ -106,8 +106,17 @@ Vec4 Tilemap::tile_uv(i32 tile) const noexcept {
 }
 
 void Tilemap::update(f32 delta_time) noexcept {
-    if (animation_playing && delta_time > 0.0f) {
-        animation_time += delta_time;
+    if (!animation_playing || delta_time <= 0.0f) {
+        return;
+    }
+    animation_time += delta_time;
+    for (TileAnimation& animation : animations) {
+        // A disabled or frozen animation keeps the frame it had reached, while
+        // the rest of the map advances.
+        if (animation.frames.empty() || animation.frames_per_second <= 0.0f || animation.playback_rate <= 0.0f) {
+            continue;
+        }
+        animation.time += delta_time * animation.playback_rate;
     }
 }
 
@@ -126,7 +135,7 @@ i32 Tilemap::animated_tile(i32 tile) const noexcept {
         // period; the modulo is what makes the sequence wrap. A clock that
         // somehow became non-finite holds the first frame rather than
         // converting an out-of-range float to an index.
-        const f32 elapsed_frames = std::floor(animation_time * animation.frames_per_second);
+        const f32 elapsed_frames = std::floor(animation.time * animation.frames_per_second);
         if (!std::isfinite(elapsed_frames) || elapsed_frames < 0.0f) {
             return animation.frames.front();
         }
@@ -159,8 +168,14 @@ std::string Tilemap::to_json() const {
     if (!animations.empty()) {
         nlohmann::json list = nlohmann::json::array();
         for (const TileAnimation& animation : animations) {
-            list.push_back(
-                {{"tile", animation.tile}, {"frames", animation.frames}, {"fps", animation.frames_per_second}});
+            nlohmann::json entry = {
+                {"tile", animation.tile}, {"frames", animation.frames}, {"fps", animation.frames_per_second}};
+            // Omitted at the default, so an animation written before rates
+            // existed keeps the document shape it had.
+            if (animation.playback_rate != 1.0f) {
+                entry["rate"] = animation.playback_rate;
+            }
+            list.push_back(std::move(entry));
         }
         document["animations"] = std::move(list);
     }
@@ -226,6 +241,7 @@ bool Tilemap::from_json(std::string_view text) {
                 TileAnimation animation;
                 animation.tile = entry.value("tile", kEmpty);
                 animation.frames_per_second = entry.value("fps", 0.0f);
+                animation.playback_rate = entry.value("rate", 1.0f);
                 if (entry.contains("frames")) {
                     if (!entry.at("frames").is_array()) {
                         return false;

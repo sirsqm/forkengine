@@ -1917,6 +1917,98 @@ the angular velocity magnitude after integration while keeping its sign, a
 default of zero disables the clamp, and a test asserts a body spinning faster
 than the limit ends the step at the limit while one below it is untouched.
 
+### `physics3d-angular-velocity-clamp`
+
+A 3D rigid body's angular velocity is unbounded, so a stack of torques or a bad
+script can spin it arbitrarily fast; the linear velocity already has a limit and
+the 2D body has both.
+
+**Done when** a 3D rigid body carries a maximum angular speed, the world clamps
+the angular velocity magnitude after integration while keeping its sign, a
+default of zero disables the clamp, and a test asserts a body spinning faster
+than the limit ends the step at the limit while one below it is untouched.
+
+### `tilemap-cell-tint`
+
+Every cell in a tilemap draws in the map's single colour, so a darkened cave
+corner or a lit window needs its own node and its own copy of the grid.
+
+**Done when** a tilemap cell carries an optional colour tint multiplied with the
+map colour during extraction, a cell with no tint draws exactly as before, the
+tint is stored beside the grid and round-trips through the grid document only
+when some cell sets one, and a test asserts a tinted cell's instance colour is
+the product of the two colours while an untinted cell's is unchanged.
+
+### `tilemap-tileset-margin`
+
+`tile_uv` assumes the tileset's tiles are packed edge to edge, so a tileset
+exported with a margin around the sheet or spacing between tiles samples the
+neighbouring tile's border.
+
+**Done when** a `Tilemap` carries a tileset margin and spacing in texels (both
+default zero), `tile_uv` offsets and insets each tile's rectangle by them, a
+default of zero reproduces the current UVs byte for byte, and a test asserts a
+map with a margin and spacing produces the expected rectangle for a known cell
+in a small grid.
+
+### `tilemap-animation-loop-count`
+
+An animated tile loops forever, so a one-shot effect — a torch flaring out, a
+door opening — has to be driven from a script that reports when it finished.
+
+**Done when** a `Tilemap::TileAnimation` carries a loop count (zero, the default,
+means forever), playback stops on the last frame after that many cycles instead
+of wrapping, the returned frame stays on that last frame for later updates, and a
+test plays a two-frame animation with a loop count of two and asserts it wraps
+once and then holds the last frame through further updates.
+
+### `text-label-outline`
+
+A label cannot outline itself, so text over a bright or busy background has to be
+duplicated as four offset nodes or drawn as an image.
+
+**Done when** `TextLabel` carries an outline width and outline colour, extraction
+emits one extra glyph quad per drawn glyph offset by the width in each of the
+four directions behind the main glyphs, a zero width (the default) emits no
+outline quads, and a test asserts an outlined label emits five times the quads of
+the same label without one and that the first four are tinted with the outline
+colour.
+
+### `text-label-word-wrap`
+
+A label either lays its line out in full or truncates it at a maximum width, so a
+sentence that does not fit is cut mid-word instead of flowing onto the next line.
+
+**Done when** `TextLabel` carries a word-wrap flag (default off), layout breaks a
+line at its last space before the maximum width and continues on the next line,
+a word that alone exceeds the width still truncates with the existing ellipsis,
+the flag off lays out exactly as before, and a test asserts a wrapped label's
+second line starts with the word after the break and its measured width stays
+within the limit.
+
+### `text-label-vertical-align`
+
+A label is anchored at its node's origin, so centring a two-line label in a panel
+means measuring the text and moving the node by hand.
+
+**Done when** `TextLabel` carries a vertical alignment (top, middle, bottom;
+default top), extraction shifts the whole laid-out block so its box meets the
+anchor without changing any line's internal layout, the default leaves every
+glyph where it is, and a test asserts a middle-aligned two-line label's block is
+centred on the anchor while a top-aligned one is unchanged.
+
+### `ui-element-text-wrap`
+
+A UI element's text is one line that overflows its box, so a dialogue panel or a
+tooltip has to be authored as several elements with hand-broken strings.
+
+**Done when** `UiElement` carries a text-wrap flag (default off), layout breaks
+its text at spaces to the element's content width and measures the element's
+height from the resulting line count, the flag off leaves the existing single
+line and its height unchanged, and a test lays out the same text with wrapping on
+and off and asserts the wrapped element reports the multi-line height while every
+line stays inside the content width.
+
 ---
 ## Backlog — not yet ordered
 

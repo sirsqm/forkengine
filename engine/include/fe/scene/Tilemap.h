@@ -63,6 +63,18 @@ public:
         // Playback rate. A non-positive rate disables the animation, so the
         // tile draws as itself.
         f32 frames_per_second = 0.0f;
+
+        // Multiplier applied to `frames_per_second`, so one tileset can hold a
+        // slow torch and a fast portal. Zero freezes the animation on the frame
+        // it had reached and leaves the other animations running; the default
+        // one plays at the authored rate.
+        f32 playback_rate = 1.0f;
+
+        // Playback seconds this animation has accumulated, advanced by update()
+        // by the frame delta scaled by `playback_rate`. Like animation_time it
+        // is runtime state rather than authored data, so it is not serialized
+        // and a loaded map starts each animation at its first frame.
+        f32 time = 0.0f;
     };
 
     [[nodiscard]] const char* type_name() const noexcept override { return kTypeName; }
