@@ -72,6 +72,10 @@ void register_text(Registry& registry) {
         make_scalar<TextLabel, f32>("max_width", &TextLabel::max_width, ValueKind::Float, &defaults));
     desc.properties.push_back(
         make_scalar<TextLabel, i32>("visible_characters", &TextLabel::visible_characters, ValueKind::Int, &defaults));
+    desc.properties.push_back(
+        make_vector_group<TextLabel, Vec2>("shadow_offset", &TextLabel::shadow_offset, "Vec2", {"x", "y"}));
+    desc.properties.push_back(with_color(
+        make_vector_group<TextLabel, Vec4>("shadow_color", &TextLabel::shadow_color, "Vec4", {"r", "g", "b", "a"})));
     desc.properties.push_back(make_scalar<TextLabel, i32>("layer", &TextLabel::layer, ValueKind::Int, &defaults));
     desc.properties.push_back(make_resource_ref<TextLabel, std::shared_ptr<Resource>>(
         "font", &TextLabel::font, "Font",

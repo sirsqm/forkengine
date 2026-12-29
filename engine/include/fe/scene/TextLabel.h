@@ -103,6 +103,16 @@ public:
     // it, so a revealed line is placed by the width it actually draws.
     i32 visible_characters = 0;
 
+    // Where the drop shadow sits relative to the glyphs, in world units along
+    // the node's local axes. Zero (the default) draws no shadow, so an existing
+    // label's output is unchanged; a positive Y lifts the shadow, matching the
+    // world's +Y up.
+    Vec2 shadow_offset{0.0f, 0.0f};
+
+    // Tint of the shadow quads, multiplied with the sampled glyph texel. Only
+    // read when `shadow_offset` is non-zero.
+    Vec4 shadow_color{0.0f, 0.0f, 0.0f, 1.0f};
+
     // Render order within the 2D pass, on the same scale as Sprite2D::layer, so
     // a HUD draws over the game and under a menu.
     i32 layer = 0;
@@ -111,6 +121,10 @@ public:
 
     // True when the label has nothing to draw: no font, or no text.
     [[nodiscard]] bool empty() const noexcept { return !has_font() || text.empty(); }
+
+    // True when a drop shadow is drawn: a zero offset is no shadow, which keeps
+    // an existing label at one quad per glyph.
+    [[nodiscard]] bool has_shadow() const noexcept { return shadow_offset.x != 0.0f || shadow_offset.y != 0.0f; }
 
     // How much of one line fits inside `max_width`: the number of leading bytes
     // to draw, whether the line was cut and an ellipsis drawn, and the laid-out

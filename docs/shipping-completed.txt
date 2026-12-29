@@ -158,3 +158,4 @@ windows-zip
 world-hook-and-camera-clear
 physics3d-velocity-clamp
 tilemap-animation-speed
+text-label-shadow

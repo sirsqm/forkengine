@@ -228,6 +228,51 @@ TEST_CASE("a label lays out one instance per inked glyph") {
     CHECK(instances[0].size.x == doctest::Approx(0.5f));
 }
 
+TEST_CASE("a shadowed label draws an offset, tinted copy behind each glyph") {
+    rhi::Device& device = null_device();
+    Scene scene;
+    auto font = make_font(make_atlas(device));
+    Node* node = add_label(scene, font, "AB");
+    auto* label = node->get_component<TextLabel>();
+    REQUIRE(label != nullptr);
+
+    // A tint alone draws no shadow: the offset is what asks for one, so an
+    // author who changes only the colour keeps one quad per glyph.
+    label->shadow_color = Vec4{0.0f, 0.0f, 0.0f, 0.5f};
+    std::vector<render::SpriteInstance> plain;
+    render::extract_text(scene, plain);
+    REQUIRE(plain.size() == 2);
+
+    label->shadow_offset = Vec2{0.1f, -0.2f};
+    std::vector<render::SpriteInstance> instances;
+    render::extract_text(scene, instances);
+
+    REQUIRE(instances.size() == plain.size() * 2);
+    const usize glyphs = instances.size() / 2;
+    for (usize i = 0; i < glyphs; ++i) {
+        // The shadow half comes first, so it is drawn behind the glyphs.
+        CHECK(instances[i].color == label->shadow_color);
+        CHECK(translation_x(instances[i].world) == doctest::Approx(translation_x(plain[i].world) + 0.1f));
+        CHECK(translation_y(instances[i].world) == doctest::Approx(translation_y(plain[i].world) - 0.2f));
+        CHECK(instances[i].uv == plain[i].uv);
+        // The glyphs themselves are untouched by the shadow.
+        CHECK(instances[glyphs + i].color == label->color);
+        CHECK(translation_x(instances[glyphs + i].world) == doctest::Approx(translation_x(plain[i].world)));
+        CHECK(translation_y(instances[glyphs + i].world) == doctest::Approx(translation_y(plain[i].world)));
+    }
+
+    // The arena walk emits the same doubled list, and the bound it is sized from
+    // is not short of it.
+    const usize bound = render::sprite_instance_bound(scene);
+    REQUIRE(bound >= instances.size());
+    FrameArena arena(4096);
+    std::vector<render::SpriteInstance> storage(bound);
+    REQUIRE(render::extract_text_into(arena, scene, storage, 0) == instances.size());
+    for (usize i = 0; i < instances.size(); ++i) {
+        CHECK(storage[i] == instances[i]);
+    }
+}
+
 TEST_CASE("a blank advances without drawing and a missing glyph is a gap") {
     rhi::Device& device = null_device();
     Scene scene;

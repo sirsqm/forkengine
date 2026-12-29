@@ -309,7 +309,7 @@ void append_tile(const Tilemap& map, const Mat4& node_world, const Texture2D* te
 // before this one. Shared by the vector and arena text walks so the two cannot
 // disagree on a glyph's placement or cell.
 [[nodiscard]] bool resolve_glyph(const TextLabel& label, const Font& font, const Mat4& node_world, u8 code,
-                                 const Vec2& pen, const Texture2D* texture, SpriteInstance& out) {
+                                 const Vec2& pen, const Texture2D* texture, const Vec4& color, SpriteInstance& out) {
     const Font::Glyph* glyph = font.glyph(code);
     // A byte the atlas does not hold draws nothing. It is not an error: an
     // unsupported character in a string should be a gap, and the caller's
@@ -339,7 +339,7 @@ void append_tile(const Tilemap& map, const Mat4& node_world, const Texture2D* te
     out.world = node_world * Mat4::translation(Vec3{local_x, local_y, 0.0f});
     out.size = Vec2{glyph->size.x * scale, glyph->size.y * scale};
     out.uv = glyph->uv;
-    out.color = label.color;
+    out.color = color;
     out.layer = label.layer;
     return true;
 }
@@ -350,9 +350,16 @@ void append_tile(const Tilemap& map, const Mat4& node_world, const Texture2D* te
 // `size * line_height` further down, because the world's +Y is up. Shared by the
 // vector and arena walks, so the two cannot disagree about where a line breaks
 // or where the next baseline sits.
+//
+// `shadow` selects the pass: the shadow pass tints every glyph with
+// `shadow_color` and shifts the pen by `shadow_offset`, and the main pass draws
+// the authored colour in place. Running the shadow pass first is what puts the
+// shadow behind the glyphs it belongs to.
 template <typename Emit>
-void layout_label(const TextLabel& label, const Mat4& node_world, const Font& font, const Texture2D* texture,
-                  Emit&& emit) {
+void layout_lines(const TextLabel& label, const Mat4& node_world, const Font& font, const Texture2D* texture,
+                  bool shadow, Emit&& emit) {
+    const Vec2 offset = shadow ? label.shadow_offset : Vec2{0.0f, 0.0f};
+    const Vec4 color = shadow ? label.shadow_color : label.color;
     const f32 line_step = label.size * label.line_height;
     f32 baseline = 0.0f;
     // A label revealing a prefix lays out that prefix as if it were the whole
@@ -369,7 +376,8 @@ void layout_label(const TextLabel& label, const Mat4& node_world, const Font& fo
         for (usize i = 0; i < fit.glyphs; ++i) {
             const u8 code = static_cast<u8>(line[i]);
             SpriteInstance instance;
-            if (resolve_glyph(label, font, node_world, code, Vec2{pen_x, baseline}, texture, instance)) {
+            if (resolve_glyph(label, font, node_world, code, Vec2{pen_x + offset.x, baseline + offset.y}, texture,
+                              color, instance)) {
                 emit(instance);
             }
             // The pen advances whether or not the glyph drew, so a missing glyph
@@ -384,7 +392,7 @@ void layout_label(const TextLabel& label, const Mat4& node_world, const Font& fo
         if (fit.truncated) {
             SpriteInstance instance;
             if (resolve_glyph(label, font, node_world, static_cast<u8>(TextLabel::kEllipsisGlyph),
-                              Vec2{pen_x, baseline}, texture, instance)) {
+                              Vec2{pen_x + offset.x, baseline + offset.y}, texture, color, instance)) {
                 emit(instance);
             }
         }
@@ -395,6 +403,18 @@ void layout_label(const TextLabel& label, const Mat4& node_world, const Font& fo
         rest.remove_prefix(break_at + 1);
         baseline -= line_step;
     }
+}
+
+// Lays out one label's text, shadow first and glyphs second, so a shadowed label
+// emits its shadow quads behind the glyphs they belong to. A label with no
+// shadow offset takes only the main pass, so its output is unchanged.
+template <typename Emit>
+void layout_label(const TextLabel& label, const Mat4& node_world, const Font& font, const Texture2D* texture,
+                  Emit&& emit) {
+    if (label.has_shadow()) {
+        layout_lines(label, node_world, font, texture, true, emit);
+    }
+    layout_lines(label, node_world, font, texture, false, emit);
 }
 
 // Lays out one label's text and appends a quad per drawable glyph to `out`.
@@ -649,7 +669,9 @@ usize sprite_instance_bound(const Scene& scene) {
         // exactly the case the arena path must not overflow on.
         const auto* label = node.get_component<TextLabel>();
         if (label != nullptr) {
-            bound += label->text.size();
+            // A shadowed label draws a second copy of every glyph quad, so the
+            // bound doubles rather than adds a constant.
+            bound += label->text.size() * (label->has_shadow() ? 2 : 1);
         }
     });
     return bound;
