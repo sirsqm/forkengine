@@ -1227,6 +1227,7 @@ TEST_CASE("angular properties round-trip through the serializer") {
     body->torque = 2.0f;
     body->inertia = 0.75f;
     body->angular_damping = 0.25f;
+    body->max_angular_speed = 3.0f;
     body->fixed_rotation = true;
 
     auto json = serialization::scene::to_json(scene);
@@ -1242,6 +1243,7 @@ TEST_CASE("angular properties round-trip through the serializer") {
     CHECK(loaded_body->torque == doctest::Approx(2.0f));
     CHECK(loaded_body->inertia == doctest::Approx(0.75f));
     CHECK(loaded_body->angular_damping == doctest::Approx(0.25f));
+    CHECK(loaded_body->max_angular_speed == doctest::Approx(3.0f));
     CHECK(loaded_body->fixed_rotation == true);
 }
 
@@ -4033,6 +4035,67 @@ TEST_CASE("a 2D speed limit preserves direction and a zero limit disables the cl
 
         CHECK(body->velocity.x == doctest::Approx(30.0f));
         CHECK(body->velocity.y == doctest::Approx(40.0f));
+    }
+}
+
+TEST_CASE("a 2D body spinning past its angular speed limit ends the step at the limit") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics2d::RigidBody2D>();
+    body->affected_by_gravity = false;
+    body->angular_velocity = 100.0f;
+    body->max_angular_speed = 10.0f;
+
+    physics2d::Physics2DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->angular_velocity == doctest::Approx(10.0f));
+    // The rotation step used the clamped spin, so the body turned 10/60 rad,
+    // not 100/60.
+    CHECK(node->transform().rotation.z == doctest::Approx(10.0f / 60.0f));
+}
+
+TEST_CASE("a 2D body below its angular speed limit is untouched") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics2d::RigidBody2D>();
+    body->affected_by_gravity = false;
+    body->angular_velocity = -4.0f;
+    body->max_angular_speed = 10.0f;
+
+    physics2d::Physics2DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->angular_velocity == doctest::Approx(-4.0f));
+}
+
+TEST_CASE("a 2D angular speed limit keeps the spin's sign and a zero limit disables the clamp") {
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics2d::RigidBody2D>();
+        body->affected_by_gravity = false;
+        body->angular_velocity = -50.0f;
+        body->max_angular_speed = 5.0f;
+
+        physics2d::Physics2DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->angular_velocity == doctest::Approx(-5.0f));
+    }
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec2{0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics2d::RigidBody2D>();
+        body->affected_by_gravity = false;
+        body->angular_velocity = 50.0f;
+        // max_angular_speed keeps its default of zero, which means "no limit".
+        CHECK(body->max_angular_speed == doctest::Approx(0.0f));
+
+        physics2d::Physics2DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->angular_velocity == doctest::Approx(50.0f));
     }
 }
 

@@ -44,6 +44,14 @@ public:
     // Angular velocity in radians per second, about the Z axis.
     f32 angular_velocity = 0.0f;
 
+    // The largest angular speed the solver lets this body reach, in radians per
+    // second. Zero (the default) disables the clamp, so a body authored before
+    // this field behaves exactly as it did. A positive value caps the angular
+    // velocity's magnitude after torques and impulses have been integrated while
+    // keeping its sign, which stops a stack of torques or a bad script from
+    // spinning the body arbitrarily fast.
+    f32 max_angular_speed = 0.0f;
+
     // A constant torque in newton-metres about the Z axis, applied every step.
     // It is the rotational counterpart of gravity: an angular acceleration of
     // `torque * inverse_inertia` is added to the angular velocity each frame. A

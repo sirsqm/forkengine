@@ -98,6 +98,8 @@ void register_rigid_body2d(Registry& registry) {
                                                                        ValueKind::Float, &defaults));
     desc.properties.push_back(make_scalar<physics2d::RigidBody2D, f32>(
         "angular_velocity", &physics2d::RigidBody2D::angular_velocity, ValueKind::Float, &defaults));
+    desc.properties.push_back(make_scalar<physics2d::RigidBody2D, f32>(
+        "max_angular_speed", &physics2d::RigidBody2D::max_angular_speed, ValueKind::Float, &defaults));
     desc.properties.push_back(make_scalar<physics2d::RigidBody2D, f32>("torque", &physics2d::RigidBody2D::torque,
                                                                        ValueKind::Float, &defaults));
     desc.properties.push_back(
