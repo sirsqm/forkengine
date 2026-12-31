@@ -1570,3 +1570,97 @@ TEST_CASE("a 3D speed limit round-trips through the serializer") {
     REQUIRE(loaded_body != nullptr);
     CHECK(loaded_body->max_speed == doctest::Approx(12.5f));
 }
+
+// ---------------------------------------------------------------------------
+// The angular speed limit: the 3D counterpart of RigidBody2D::max_angular_speed.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("a 3D body spinning past its angular speed limit ends the step at the limit") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics3d::RigidBody3D>();
+    body->affected_by_gravity = false;
+    body->angular_velocity = Vec3{0.0f, 0.0f, 100.0f};
+    body->max_angular_speed = 10.0f;
+
+    physics3d::Physics3DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->angular_velocity.z == doctest::Approx(10.0f));
+    CHECK(body->angular_velocity.x == doctest::Approx(0.0f));
+    CHECK(body->angular_velocity.y == doctest::Approx(0.0f));
+    CHECK(body->angular_velocity.length() == doctest::Approx(10.0f));
+    // The orientation step used the clamped spin, so the body turned 10/60 rad,
+    // not 100/60.
+    CHECK(node->transform().rotation.z == doctest::Approx(10.0f / 60.0f).epsilon(0.001));
+}
+
+TEST_CASE("a 3D body below its angular speed limit is untouched") {
+    Scene scene;
+    Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+    auto* body = node->get_component<physics3d::RigidBody3D>();
+    body->affected_by_gravity = false;
+    body->angular_velocity = Vec3{0.0f, 0.0f, -4.0f};
+    body->max_angular_speed = 10.0f;
+
+    physics3d::Physics3DSystem system;
+    system.update(step(1.0f / 60.0f), scene);
+
+    CHECK(body->angular_velocity.z == doctest::Approx(-4.0f));
+}
+
+TEST_CASE("a 3D angular speed limit keeps the spin's axis and a zero limit disables the clamp") {
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics3d::RigidBody3D>();
+        body->affected_by_gravity = false;
+        body->angular_velocity = Vec3{30.0f, 40.0f, 0.0f}; // speed 50, axis (0.6, 0.8)
+        body->max_angular_speed = 5.0f;
+
+        physics3d::Physics3DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->angular_velocity.x == doctest::Approx(3.0f));
+        CHECK(body->angular_velocity.y == doctest::Approx(4.0f));
+        CHECK(body->angular_velocity.z == doctest::Approx(0.0f));
+        CHECK(body->angular_velocity.length() == doctest::Approx(5.0f));
+    }
+    {
+        Scene scene;
+        Node* node = add_dynamic_box(scene, Vec3{0.0f, 0.0f, 0.0f}, 0.5f, 1.0f);
+        auto* body = node->get_component<physics3d::RigidBody3D>();
+        body->affected_by_gravity = false;
+        body->angular_velocity = Vec3{30.0f, 40.0f, 0.0f};
+        // max_angular_speed keeps its default of zero, which means "no limit".
+        CHECK(body->max_angular_speed == doctest::Approx(0.0f));
+
+        physics3d::Physics3DSystem system;
+        system.update(step(1.0f / 60.0f), scene);
+
+        CHECK(body->angular_velocity.x == doctest::Approx(30.0f));
+        CHECK(body->angular_velocity.y == doctest::Approx(40.0f));
+    }
+}
+
+TEST_CASE("a 3D angular speed limit round-trips through the serializer") {
+    reflect::register_builtin_types();
+    reflect::register_physics3d_types();
+
+    Scene scene;
+    Node* node = scene.create_node("Spinner");
+    auto* body = node->add_component<physics3d::RigidBody3D>();
+    body->max_angular_speed = 7.5f;
+
+    auto json = serialization::scene::to_json(scene);
+    REQUIRE(json);
+
+    Scene loaded;
+    REQUIRE_FALSE(serialization::scene::from_json(json.value(), loaded));
+
+    Node* loaded_node = loaded.find_node_by_name("Spinner");
+    REQUIRE(loaded_node != nullptr);
+    const auto* loaded_body = loaded_node->get_component<physics3d::RigidBody3D>();
+    REQUIRE(loaded_body != nullptr);
+    CHECK(loaded_body->max_angular_speed == doctest::Approx(7.5f));
+}

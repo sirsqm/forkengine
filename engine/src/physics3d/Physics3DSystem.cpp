@@ -46,6 +46,19 @@ void clamp_speed(Vec3& velocity, f32 max_speed) noexcept {
     }
 }
 
+// Caps an angular velocity's magnitude at `max_angular_speed`, preserving its
+// axis. A non-positive limit disables the clamp, so the default leaves the value
+// untouched. A zero spin has no axis to scale and stays zero.
+void clamp_angular_speed(Vec3& angular_velocity, f32 max_angular_speed) noexcept {
+    if (max_angular_speed <= 0.0f) {
+        return;
+    }
+    const f32 speed = angular_velocity.length();
+    if (speed > max_angular_speed) {
+        angular_velocity = angular_velocity * (max_angular_speed / speed);
+    }
+}
+
 // Solves `count` translation rows: a velocity impulse plus a positional
 // correction along each row. Shared by the distance, revolute, fixed and
 // prismatic joints, whose first rows all remove translational error the same
@@ -433,7 +446,11 @@ void Physics3DSystem::update(const FrameContext& context, Scene& scene) {
         // The speed limit is applied to the integrated velocity, before the
         // position step, so a body that was launched too fast cannot tunnel in
         // this frame. The direction is preserved; only the magnitude shrinks.
+        // The angular limit is the same idea for the spin, applied before the
+        // orientation is integrated so a runaway torque cannot twist the body
+        // through a full turn in one step.
         clamp_speed(entry.velocity, entry.body->max_speed);
+        clamp_angular_speed(entry.angular_velocity, entry.body->max_angular_speed);
     }
 
     // Integrate position from the updated velocities, and orientation from the
@@ -722,6 +739,7 @@ void Physics3DSystem::update(const FrameContext& context, Scene& scene) {
         // Contacts can add speed after the integration-time clamp, so apply it
         // once more before publishing the velocity the step ends with.
         clamp_speed(entry.velocity, entry.body->max_speed);
+        clamp_angular_speed(entry.angular_velocity, entry.body->max_angular_speed);
         entry.body->velocity = entry.velocity;
         entry.body->angular_velocity = entry.angular_velocity;
         Node* node = entry.node;

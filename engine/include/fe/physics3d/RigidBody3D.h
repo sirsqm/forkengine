@@ -88,6 +88,13 @@ public:
     // in one step. Angular velocity is not affected.
     f32 max_speed = 0.0f;
 
+    // Maximum angular speed in radians per second. Zero (the default) disables
+    // the clamp, so a body authored before this field behaves exactly as it did.
+    // A positive value caps the angular velocity's magnitude after torques and
+    // impulses have been integrated while keeping its axis, which stops a stack
+    // of torques or a bad script from spinning the body arbitrarily fast.
+    f32 max_angular_speed = 0.0f;
+
     // When false the body keeps its collider (so others collide with it) but is
     // never moved. Set automatically for a body with non-positive mass, and useful
     // to freeze a body without removing its components.
