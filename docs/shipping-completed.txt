@@ -161,3 +161,4 @@ tilemap-animation-speed
 text-label-shadow
 physics2d-angular-velocity-clamp
 physics3d-angular-velocity-clamp
+tilemap-cell-tint

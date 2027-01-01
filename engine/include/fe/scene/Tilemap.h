@@ -129,6 +129,16 @@ public:
     // by hand without this vector reads every cell as unflipped.
     std::vector<u8> flips;
 
+    // The tint a cell that sets none multiplies by: white leaves `color` alone.
+    static constexpr Vec4 kNoTint{1.0f, 1.0f, 1.0f, 1.0f};
+
+    // One optional colour tint per cell, row-major and in step with `cells`.
+    // The renderer multiplies a cell's tint with the map's `color`, so a darkened
+    // cave corner or a lit window is one cell's data rather than a second node
+    // holding a copy of the grid. A grid built by hand without this vector, or a
+    // cell left at kNoTint, draws exactly as an untinted map did.
+    std::vector<Vec4> tints;
+
     // The tile indices that act as solid ground. Empty (the default) means every
     // non-empty cell is solid, so a map authored before this field behaves as
     // ground and a purely decorative map is the only one that has to say so. A
@@ -184,6 +194,14 @@ public:
     // a stray value cannot smuggle another meaning into a saved document.
     // Out-of-bounds writes are ignored, like set().
     void set_flip(u32 x, u32 y, u8 flags) noexcept;
+
+    // The tint at (x, y), or kNoTint out of bounds or on a grid whose tint
+    // vector is shorter than its cell count.
+    [[nodiscard]] Vec4 tint_at(u32 x, u32 y) const noexcept;
+
+    // Writes the tint at (x, y). kNoTint clears it. Out-of-bounds writes are
+    // ignored, like set().
+    void set_tint(u32 x, u32 y, Vec4 tint) noexcept;
 
     // True when the tile at (x, y) is solid ground: a non-empty cell whose tile
     // is in `solid_tiles` (or, when that list is empty, any non-empty tile).

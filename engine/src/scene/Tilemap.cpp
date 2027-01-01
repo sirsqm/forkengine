@@ -36,6 +36,7 @@ void Tilemap::resize(u32 new_width, u32 new_height, i32 fill) {
     height = new_height;
     cells.assign(cell_count(), fill);
     flips.assign(cell_count(), 0);
+    tints.assign(cell_count(), kNoTint);
 }
 
 void Tilemap::clear(i32 fill) noexcept {
@@ -44,6 +45,9 @@ void Tilemap::clear(i32 fill) noexcept {
     }
     for (u8& flags : flips) {
         flags = 0;
+    }
+    for (Vec4& tint : tints) {
+        tint = kNoTint;
     }
 }
 
@@ -67,6 +71,28 @@ void Tilemap::set_flip(u32 x, u32 y, u8 flags) noexcept {
         return;
     }
     flips[index] = flags & (kFlipHorizontal | kFlipVertical);
+}
+
+Vec4 Tilemap::tint_at(u32 x, u32 y) const noexcept {
+    if (!in_bounds(x, y)) {
+        return kNoTint;
+    }
+    const usize index = static_cast<usize>(y) * width + x;
+    if (index >= tints.size()) {
+        return kNoTint;
+    }
+    return tints[index];
+}
+
+void Tilemap::set_tint(u32 x, u32 y, Vec4 tint) noexcept {
+    if (!in_bounds(x, y)) {
+        return;
+    }
+    const usize index = static_cast<usize>(y) * width + x;
+    if (index >= tints.size()) {
+        return;
+    }
+    tints[index] = tint;
 }
 
 bool Tilemap::is_solid(u32 x, u32 y) const noexcept {
@@ -163,6 +189,28 @@ std::string Tilemap::to_json() const {
     // property, so the grid and its solidity serialize together and cannot
     // disagree after a load.
     document["solid_tiles"] = solid_tiles;
+    // Omitted when no cell sets one, so a map written before cell tints existed
+    // keeps the document shape it had. Written per cell rather than sparse,
+    // because a cell's tint is read by index in step with `cells`.
+    bool any_tint = false;
+    for (u32 y = 0; y < height && !any_tint; ++y) {
+        for (u32 x = 0; x < width; ++x) {
+            if (tint_at(x, y) != kNoTint) {
+                any_tint = true;
+                break;
+            }
+        }
+    }
+    if (any_tint) {
+        nlohmann::json list = nlohmann::json::array();
+        for (u32 y = 0; y < height; ++y) {
+            for (u32 x = 0; x < width; ++x) {
+                const Vec4 tint = tint_at(x, y);
+                list.push_back(nlohmann::json::array({tint.x, tint.y, tint.z, tint.w}));
+            }
+        }
+        document["tints"] = std::move(list);
+    }
     // Omitted when empty, so a map written before animation existed keeps the
     // document shape it had.
     if (!animations.empty()) {
@@ -192,6 +240,7 @@ bool Tilemap::from_json(std::string_view text) {
     u32 new_height = 0;
     std::vector<i32> new_cells;
     std::vector<u8> new_flips;
+    std::vector<Vec4> new_tints;
     std::vector<i32> new_solid;
     std::vector<TileAnimation> new_animations;
     try {
@@ -220,6 +269,27 @@ bool Tilemap::from_json(std::string_view text) {
                     return false;
                 }
                 new_flips.push_back(static_cast<u8>(flags));
+            }
+        }
+        // Absent in a document written before cell tints existed, which the
+        // empty default reads as "no cell is tinted". A present but malformed
+        // entry is rejected rather than guessed at, like the flip list above.
+        if (document.contains("tints")) {
+            if (!document.at("tints").is_array()) {
+                return false;
+            }
+            for (const nlohmann::json& entry : document.at("tints")) {
+                if (!entry.is_array() || entry.size() != 4) {
+                    return false;
+                }
+                f32 channels[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                for (usize channel = 0; channel < 4; ++channel) {
+                    if (!entry.at(channel).is_number()) {
+                        return false;
+                    }
+                    channels[channel] = entry.at(channel).get<f32>();
+                }
+                new_tints.push_back(Vec4{channels[0], channels[1], channels[2], channels[3]});
             }
         }
         // Absent in a document written before solidity existed, which the empty
@@ -268,11 +338,20 @@ bool Tilemap::from_json(std::string_view text) {
     if (new_flips.empty()) {
         new_flips.assign(new_cells.size(), 0);
     }
+    // A tint list is one entry per cell; a document that disagrees with its own
+    // grid is rejected rather than loaded with tints that belong to other cells.
+    if (!new_tints.empty() && new_tints.size() != new_cells.size()) {
+        return false;
+    }
+    if (new_tints.empty()) {
+        new_tints.assign(new_cells.size(), kNoTint);
+    }
 
     width = new_width;
     height = new_height;
     cells = std::move(new_cells);
     flips = std::move(new_flips);
+    tints = std::move(new_tints);
     solid_tiles = std::move(new_solid);
     animations = std::move(new_animations);
     // A loaded map starts its animation from the first frame; the clock is

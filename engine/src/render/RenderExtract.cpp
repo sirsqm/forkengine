@@ -211,7 +211,11 @@ void flatten_nodes(const Scene& scene, std::vector<const Node*>& out) {
     if ((flags & Tilemap::kFlipVertical) != 0) {
         std::swap(out.uv.y, out.uv.w);
     }
-    out.color = map.color;
+    // A cell's optional tint multiplies the map colour, so a darkened cave
+    // corner is one cell's data rather than a second node holding its own copy of
+    // the grid. An untinted cell is white and leaves `color` exactly as it was.
+    const Vec4 tint = map.tint_at(x, y);
+    out.color = Vec4{map.color.x * tint.x, map.color.y * tint.y, map.color.z * tint.z, map.color.w * tint.w};
     out.layer = map.layer;
     return true;
 }

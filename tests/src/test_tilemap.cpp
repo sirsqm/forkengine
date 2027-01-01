@@ -1070,3 +1070,74 @@ TEST_CASE("tile flip flags survive the scene serializer") {
     CHECK(restored_map->flip_at(0, 0) == 0);
     CHECK(restored_map->flip_at(1, 0) == Tilemap::kFlipVertical);
 }
+
+TEST_CASE("a tilemap cell's tint is stored, defaults to none, and round-trips only when set") {
+    Tilemap map;
+    map.resize(2, 1, 0);
+
+    // A cell that sets no tint multiplies the map colour by white, so a map
+    // authored before tints existed draws exactly as it did.
+    CHECK(map.tint_at(0, 0) == Tilemap::kNoTint);
+    CHECK(map.tint_at(7, 7) == Tilemap::kNoTint);
+
+    const Vec4 cave{0.5f, 0.6f, 0.7f, 0.8f};
+    map.set_tint(1, 0, cave);
+    CHECK(map.tint_at(1, 0) == cave);
+    CHECK(map.tint_at(0, 0) == Tilemap::kNoTint);
+
+    const std::string text = map.to_json();
+    CHECK(text.find("\"tints\"") != std::string::npos);
+
+    Tilemap loaded;
+    REQUIRE(loaded.from_json(text));
+    CHECK(loaded.tint_at(1, 0) == cave);
+    CHECK(loaded.tint_at(0, 0) == Tilemap::kNoTint);
+
+    // A map with no tinted cell keeps the document shape it had, and a document
+    // written before tints existed loads as untinted.
+    Tilemap untinted;
+    untinted.resize(2, 1, 0);
+    CHECK(untinted.to_json().find("\"tints\"") == std::string::npos);
+    Tilemap legacy;
+    REQUIRE(legacy.from_json(R"({"width":1,"height":1,"cells":[0]})"));
+    CHECK(legacy.tint_at(0, 0) == Tilemap::kNoTint);
+
+    // A tint list that disagrees with the grid is rejected rather than applied
+    // to the wrong cells, and so is an entry that is not four numbers.
+    Tilemap bad;
+    CHECK_FALSE(bad.from_json(R"({"width":1,"height":1,"cells":[0],"tints":[[1,1,1,1],[1,1,1,1]]})"));
+    CHECK_FALSE(bad.from_json(R"({"width":1,"height":1,"cells":[0],"tints":[[1,1,1]]})"));
+    CHECK_FALSE(bad.from_json(R"({"width":1,"height":1,"cells":[0],"tints":[[1,1,1,"x"]]})"));
+
+    // Clearing the cells clears the tints with them, and resizing starts fresh.
+    loaded.clear();
+    CHECK(loaded.tint_at(1, 0) == Tilemap::kNoTint);
+    map.resize(1, 1, 0);
+    CHECK(map.tint_at(0, 0) == Tilemap::kNoTint);
+}
+
+TEST_CASE("a tinted cell's instance colour is the product of the two colours") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+    rhi::Device& device = *created.value();
+    auto texture = make_solid_texture(device, 64, 32);
+
+    Scene scene;
+    Node* node = scene.create_node("Ground");
+    auto* map = node->add_component<Tilemap>();
+    map->texture = texture;
+    map->columns = 2;
+    map->rows = 1;
+    map->color = Vec4{0.5f, 0.8f, 1.0f, 0.5f};
+    map->resize(2, 1, 0);
+    map->set_tint(0, 0, Vec4{0.5f, 0.5f, 0.5f, 0.5f});
+
+    std::vector<render::SpriteInstance> instances;
+    render::extract_tiles(scene, instances);
+    REQUIRE(instances.size() == 2);
+
+    // The tinted cell is the map colour times its own tint, channel by channel.
+    CHECK(instances[0].color == Vec4{0.25f, 0.4f, 0.5f, 0.25f});
+    // The untinted cell draws exactly as the map colour, as it did before tints.
+    CHECK(instances[1].color == Vec4{0.5f, 0.8f, 1.0f, 0.5f});
+}

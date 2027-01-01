@@ -118,6 +118,12 @@ edge is an authoring query, not a bug.
   own, so a tile contact is solved but kept out of the node-keyed contact-event
   stream. The solid list rides in the same `grid` JSON document, so the picture
   and its collision cannot disagree after a load.
+- **A cell's tint rides beside the grid, like its flip flags.** `Tilemap::tints`
+  holds one optional colour per cell, white (`kNoTint`) meaning none; extraction
+  multiplies it with the map's `color`, so a darkened cave corner is one cell's
+  data rather than a second node holding a copy of the grid. The list is written
+  into the `grid` document only when some cell sets one, so a map written before
+  tints existed keeps the document shape it had.
 - **Only uniform tile sizes.** Every tile is `tile_size`; mixed tile sizes, tile
   flags (flip, rotate), and multiple layers per map are deliberately out of this
   cut. The `layer` field orders a map against sprites, which is the ordering the
