@@ -66,6 +66,10 @@ void register_tilemap(Registry& registry) {
     desc.properties.push_back(make_scalar<Tilemap, i32>("layer", &Tilemap::layer, ValueKind::Int, &defaults));
     desc.properties.push_back(make_scalar<Tilemap, u32>("columns", &Tilemap::columns, ValueKind::Int, &defaults));
     desc.properties.push_back(make_scalar<Tilemap, u32>("rows", &Tilemap::rows, ValueKind::Int, &defaults));
+    desc.properties.push_back(
+        make_scalar<Tilemap, u32>("tileset_margin", &Tilemap::tileset_margin, ValueKind::Int, &defaults));
+    desc.properties.push_back(
+        make_scalar<Tilemap, u32>("tileset_spacing", &Tilemap::tileset_spacing, ValueKind::Int, &defaults));
     desc.properties.push_back(make_resource_ref<Tilemap, std::shared_ptr<Resource>>(
         "texture", &Tilemap::texture, "Texture2D",
         [](const std::shared_ptr<Resource>& texture) -> std::string {

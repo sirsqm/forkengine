@@ -164,6 +164,137 @@ TEST_CASE("an out-of-range tile and a degenerate tileset both yield the full tex
 }
 
 // ---------------------------------------------------------------------------
+// Tileset margin and spacing: a sheet exported with a border between tiles.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("a tileset margin and spacing offset and inset each tile's rectangle") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+
+    // Two columns and two rows of 8x8 tiles, one texel of margin around the
+    // block and two texels between tiles: 1 + 8 + 2 + 8 + 1 = 20 texels a side.
+    auto sheet = make_solid_texture(*created.value(), 20, 20);
+
+    Tilemap map;
+    map.texture = sheet;
+    map.columns = 2;
+    map.rows = 2;
+    map.tileset_margin = 1;
+    map.tileset_spacing = 2;
+
+    // The first tile starts after the margin and spans exactly one tile.
+    const Vec4 first = map.tile_uv(0);
+    CHECK(first.x == doctest::Approx(1.0f / 20.0f));
+    CHECK(first.y == doctest::Approx(1.0f / 20.0f));
+    CHECK(first.z == doctest::Approx(9.0f / 20.0f));
+    CHECK(first.w == doctest::Approx(9.0f / 20.0f));
+
+    // Barely narrower, in UV terms, than an edge-to-edge cell of the same grid
+    // (8 of 20 texels rather than 10), which is the neighbouring tile the old
+    // maths leaked in.
+    CHECK(first.z - first.x == doctest::Approx(8.0f / 20.0f));
+
+    // The tile to its right skips the tile plus the spacing.
+    const Vec4 second = map.tile_uv(1);
+    CHECK(second.x == doctest::Approx(11.0f / 20.0f));
+    CHECK(second.z == doctest::Approx(19.0f / 20.0f));
+
+    // And the row below skips a whole row plus a gap on the vertical axis too.
+    const Vec4 below = map.tile_uv(2);
+    CHECK(below.x == doctest::Approx(1.0f / 20.0f));
+    CHECK(below.y == doctest::Approx(11.0f / 20.0f));
+    CHECK(below.w == doctest::Approx(19.0f / 20.0f));
+
+    const Vec4 last = map.tile_uv(3);
+    CHECK(last.x == doctest::Approx(11.0f / 20.0f));
+    CHECK(last.y == doctest::Approx(11.0f / 20.0f));
+    CHECK(last.z == doctest::Approx(19.0f / 20.0f));
+    CHECK(last.w == doctest::Approx(19.0f / 20.0f));
+}
+
+TEST_CASE("margin and spacing without a measurable sheet keep the edge-to-edge grid") {
+    // The texels are the sheet texture's, so a map that holds no texture has
+    // nothing to measure them against and keeps the plain grid rather than
+    // sampling a rectangle it cannot compute.
+    Tilemap map;
+    map.columns = 2;
+    map.rows = 1;
+    map.tileset_margin = 1;
+    map.tileset_spacing = 2;
+
+    const Vec4 uv = map.tile_uv(1);
+    CHECK(uv.x == doctest::Approx(0.5f));
+    CHECK(uv.y == doctest::Approx(0.0f));
+    CHECK(uv.z == doctest::Approx(1.0f));
+    CHECK(uv.w == doctest::Approx(1.0f));
+}
+
+TEST_CASE("zero margin and spacing reproduce the whole-sheet UVs byte for byte") {
+    auto created = rhi::create_null_device();
+    REQUIRE(created.ok());
+
+    // 20 texels across three columns does not divide evenly, so any route
+    // through the margin maths would move the last bit of the rectangle; this
+    // compares exactly, not approximately.
+    auto sheet = make_solid_texture(*created.value(), 20, 13);
+
+    Tilemap map;
+    map.texture = sheet;
+    map.columns = 3;
+    map.rows = 2;
+
+    const f32 cell_w = 1.0f / 3.0f;
+    const f32 cell_h = 1.0f / 2.0f;
+
+    const Vec4 first = map.tile_uv(0);
+    CHECK(first.x == 0.0f);
+    CHECK(first.y == 0.0f);
+    CHECK(first.z == cell_w);
+    CHECK(first.w == cell_h);
+
+    const Vec4 wrapped = map.tile_uv(3);
+    CHECK(wrapped.x == 0.0f);
+    CHECK(wrapped.y == cell_h);
+    CHECK(wrapped.z == cell_w);
+    CHECK(wrapped.w == cell_h + cell_h);
+
+    const Vec4 middle = map.tile_uv(1);
+    CHECK(middle.x == cell_w);
+    CHECK(middle.z == cell_w + cell_w);
+}
+
+TEST_CASE("a tileset margin and spacing serialize as scalar properties") {
+    reflect::register_tilemap_types();
+
+    const reflect::Registry& registry = reflect::Registry::instance();
+    const reflect::TypeDesc* type = registry.find(Tilemap::kTypeName);
+    REQUIRE(type != nullptr);
+
+    const reflect::Property* margin = nullptr;
+    const reflect::Property* spacing = nullptr;
+    for (const auto& property : type->properties) {
+        if (property.name == "tileset_margin") {
+            margin = &property;
+        } else if (property.name == "tileset_spacing") {
+            spacing = &property;
+        }
+    }
+    REQUIRE(margin != nullptr);
+    REQUIRE(spacing != nullptr);
+    CHECK(margin->value_kind == reflect::ValueKind::Int);
+    CHECK(spacing->value_kind == reflect::ValueKind::Int);
+
+    auto component = type->factory();
+    REQUIRE(component != nullptr);
+    REQUIRE(margin->setter(component.get(), reflect::Value{static_cast<i64>(1)}));
+    REQUIRE(spacing->setter(component.get(), reflect::Value{static_cast<i64>(2)}));
+    const auto* map = static_cast<const Tilemap*>(component.get());
+    REQUIRE(map != nullptr);
+    CHECK(map->tileset_margin == 1);
+    CHECK(map->tileset_spacing == 2);
+}
+
+// ---------------------------------------------------------------------------
 // JSON: the grid as the reflection property's string.
 // ---------------------------------------------------------------------------
 

@@ -90,6 +90,19 @@ public:
     u32 columns = 1;
     u32 rows = 1;
 
+    // The tileset sheet's border, in texels, around the tile block. A sheet
+    // exported by a tileset tool often leaves a margin at its edges and spacing
+    // between tiles; without these, tile_uv would sample a neighbouring tile's
+    // border. Both default to zero, which is the edge-to-edge pack the earlier
+    // maths assumed. The texel size of the sheet itself is the tileset
+    // texture's own size, so the margin is measured against the texture rather
+    // than a second copy of its dimensions that could drift.
+    u32 tileset_margin = 0;
+
+    // The gap between two tiles of the sheet, in texels. Zero means the tiles
+    // are packed edge to edge.
+    u32 tileset_spacing = 0;
+
     // The size of one tile in world units. Every tile is the same size; a
     // tileset with mixed tile sizes is not this cut.
     Vec2 tile_size{16.0f, 16.0f};
@@ -219,6 +232,12 @@ public:
     // layout Sprite2D::uv expects. An out-of-range index yields the full texture,
     // so a misconfigured map draws the whole tileset rather than a degenerate
     // cell.
+    //
+    // `tileset_margin` and `tileset_spacing` are texels of the tileset texture,
+    // so they are applied only when the map holds a Texture2D to measure them
+    // against. With both at zero, or with no measurable sheet, the grid is the
+    // whole texture divided into `columns` x `rows` equal cells, exactly as
+    // before.
     [[nodiscard]] Vec4 tile_uv(i32 tile) const noexcept;
 
     // Advances the playback clock by `delta_time` seconds. A non-positive step

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 #include "fe/scene/Tilemap.h"
 
+#include "fe/resources/Texture2D.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -122,13 +124,39 @@ Vec4 Tilemap::tile_uv(i32 tile) const noexcept {
     if (index >= columns * rows) {
         return Vec4{0.0f, 0.0f, 1.0f, 1.0f};
     }
-    const f32 cell_w = 1.0f / static_cast<f32>(columns);
-    const f32 cell_h = 1.0f / static_cast<f32>(rows);
     const u32 col = index % columns;
     const u32 row = index / columns;
-    const f32 u0 = static_cast<f32>(col) * cell_w;
-    const f32 v0 = static_cast<f32>(row) * cell_h;
-    return Vec4{u0, v0, u0 + cell_w, v0 + cell_h};
+
+    // A margin or spacing is measured in texels of the sheet, which is the
+    // tileset texture itself; without one there is nothing to divide them by,
+    // so the map falls back to the edge-to-edge grid. A sheet too small to hold
+    // its own margins keeps that grid too, rather than sampling a mirrored or
+    // negative rectangle.
+    if ((tileset_margin != 0 || tileset_spacing != 0) && texture != nullptr) {
+        const auto* sheet = dynamic_cast<const Texture2D*>(texture.get());
+        if (sheet != nullptr && sheet->width() != 0 && sheet->height() != 0) {
+            const f32 sheet_w = static_cast<f32>(sheet->width());
+            const f32 sheet_h = static_cast<f32>(sheet->height());
+            const f32 margins = 2.0f * static_cast<f32>(tileset_margin);
+            const f32 gaps_x = static_cast<f32>(columns - 1) * static_cast<f32>(tileset_spacing);
+            const f32 gaps_y = static_cast<f32>(rows - 1) * static_cast<f32>(tileset_spacing);
+            const f32 cell_w = (sheet_w - margins - gaps_x) / static_cast<f32>(columns);
+            const f32 cell_h = (sheet_h - margins - gaps_y) / static_cast<f32>(rows);
+            if (cell_w > 0.0f && cell_h > 0.0f) {
+                const f32 x = static_cast<f32>(tileset_margin) + static_cast<f32>(col) * (cell_w + tileset_spacing);
+                const f32 y = static_cast<f32>(tileset_margin) + static_cast<f32>(row) * (cell_h + tileset_spacing);
+                return Vec4{x / sheet_w, y / sheet_h, (x + cell_w) / sheet_w, (y + cell_h) / sheet_h};
+            }
+        }
+    }
+
+    // No margin: the sheet is the whole texture, divided evenly. Kept as its own
+    // arithmetic so a zero-margin map's UVs are unchanged to the last bit.
+    const f32 grid_w = 1.0f / static_cast<f32>(columns);
+    const f32 grid_h = 1.0f / static_cast<f32>(rows);
+    const f32 u0 = static_cast<f32>(col) * grid_w;
+    const f32 v0 = static_cast<f32>(row) * grid_h;
+    return Vec4{u0, v0, u0 + grid_w, v0 + grid_h};
 }
 
 void Tilemap::update(f32 delta_time) noexcept {
